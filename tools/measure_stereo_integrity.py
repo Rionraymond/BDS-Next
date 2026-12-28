@@ -4,7 +4,7 @@ import argparse
 import json
 import math
 from end_to_end_reference import StereoEndToEndReference
-from modulator_candidate import BDS8_EF2_LEAK_099
+from modulator_candidate import BDS8_EF2_ADAPTIVE_LEAK, BDS8_EF2_LEAK_099
 
 def _rms(values):
     if not values:
@@ -82,6 +82,7 @@ def run_matrix(frames=512, warmup=512):
         run_case("BDS4", 44_100, frames, warmup),
         run_case("BDS8", 48_000, frames, warmup),
         run_case("BDS8", 48_000, frames, warmup, BDS8_EF2_LEAK_099),
+        run_case("BDS8", 48_000, frames, warmup, BDS8_EF2_ADAPTIVE_LEAK),
     ]
     return {"status":"experimental_stereo_integrity_matrix",
             "warning":"Synthetic reference diagnostic; not an independent hardware or listening validation.",

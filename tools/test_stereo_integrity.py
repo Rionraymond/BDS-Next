@@ -5,7 +5,7 @@ from measure_stereo_integrity import run_matrix
 class StereoIntegrityTests(unittest.TestCase):
     def test_stereo_matrix_has_zero_crosstalk_and_chunk_symmetry(self):
         result = run_matrix(512, 512)
-        self.assertEqual(result["case_count"], 3)
+        self.assertEqual(result["case_count"], 4)
         for case in result["cases"]:
             self.assertTrue(case["all_finite"])
             self.assertTrue(case["left_to_right_crosstalk_exact_zero"])

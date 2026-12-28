@@ -6,7 +6,7 @@ import unittest
 
 from fractional_delay import advance_fractional_delay
 from measure_waveform_alignment import _measure_aligned_channel, run_case
-from modulator_candidate import BDS8_EF2_LEAK_099
+from modulator_candidate import BDS8_EF2_ADAPTIVE_LEAK, BDS8_EF2_LEAK_099
 
 
 class WaveformAlignmentTests(unittest.TestCase):
@@ -39,7 +39,8 @@ class WaveformAlignmentTests(unittest.TestCase):
 
     def test_full_chain_multitone_and_chirp_smoke_matrix(self):
         cases = (("BDS4", 44100, None), ("BDS8", 48000, None),
-                 ("BDS8", 48000, BDS8_EF2_LEAK_099))
+                 ("BDS8", 48000, BDS8_EF2_LEAK_099),
+                 ("BDS8", 48000, BDS8_EF2_ADAPTIVE_LEAK))
         for profile, rate, candidate in cases:
             for signal in ("multitone", "chirp"):
                 with self.subTest(profile=profile, candidate=getattr(candidate, "name", "default"), signal=signal):

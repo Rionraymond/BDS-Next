@@ -7,7 +7,7 @@ import math
 from typing import Sequence
 
 from end_to_end_reference import StereoEndToEndReference
-from modulator_candidate import BDS8_EF2_LEAK_099
+from modulator_candidate import BDS8_EF2_ADAPTIVE_LEAK, BDS8_EF2_LEAK_099
 from fractional_delay import advance_fractional_delay
 
 
@@ -132,6 +132,7 @@ def main() -> None:
           for signal in ("multitone", "chirp")),
         *(run_case("BDS8", 48000, signal, args.frames, args.warmup,
                    config_override=BDS8_EF2_LEAK_099)
+        cases.append(run_case("BDS8", 48_000, signal, frames, warmup, BDS8_EF2_ADAPTIVE_LEAK))
           for signal in ("multitone", "chirp")),
     ]
     print(json.dumps({

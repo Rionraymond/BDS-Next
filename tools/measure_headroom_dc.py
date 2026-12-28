@@ -12,7 +12,7 @@ from typing import Sequence
 
 from end_to_end_reference import StereoEndToEndReference
 from fractional_delay import advance_fractional_delay
-from modulator_candidate import BDS8_EF2_LEAK_099
+from modulator_candidate import BDS8_EF2_ADAPTIVE_LEAK, BDS8_EF2_LEAK_099
 
 
 def _rms(values: Sequence[float]) -> float:

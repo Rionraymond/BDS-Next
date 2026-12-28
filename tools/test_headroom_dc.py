@@ -12,7 +12,7 @@ class HeadroomDcTests(unittest.TestCase):
 
     def test_headroom_dc_matrix_is_finite_and_complete(self):
         result = run_matrix(256, 128)
-        self.assertEqual(result["case_count"], 12)
+        self.assertEqual(result["case_count"], 16)
         self.assertEqual(
             {case["stimulus"] for case in result["cases"]},
             {"silence", "dc", "near_full_scale_sine", "near_full_scale_step"},
