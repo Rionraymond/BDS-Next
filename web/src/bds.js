@@ -6,6 +6,46 @@ function fourCC(view, offset) {
     view.getUint8(offset + 2), view.getUint8(offset + 3));
 }
 
+function validateBoundaryGuards(metadata) {
+  const hasPre = metadata.pre_roll !== undefined;
+  const hasPost = metadata.post_roll !== undefined;
+  if (hasPre !== hasPost) throw new Error("BDS1 pre-roll and post-roll metadata must be present together.");
+  if (!hasPre) return;
+
+  const expectedSymbols = metadata.interpolator_filter?.group_delay_output_samples;
+  if (!Number.isSafeInteger(expectedSymbols) || expectedSymbols < 1) {
+    throw new Error("BDS1 boundary guards require a valid interpolator group delay.");
+  }
+  const expectedHexLength = Math.ceil(expectedSymbols / 5) * 2;
+  const paddingCount = (5 - (expectedSymbols % 5)) % 5;
+  for (const [name, guard] of [["pre_roll", metadata.pre_roll], ["post_roll", metadata.post_roll]]) {
+    if (!guard || typeof guard !== "object" || Array.isArray(guard)
+        || guard.encoding !== "radix3-5-trits-per-byte-hex"
+        || guard.symbols_per_channel !== expectedSymbols) {
+      throw new Error(`BDS1 ${name} descriptor is invalid.`);
+    }
+    for (const channel of ["left", "right"]) {
+      const hex = guard[channel];
+      if (typeof hex !== "string" || hex.length !== expectedHexLength || !/^[0-9a-f]+$/i.test(hex)) {
+        throw new Error(`BDS1 ${name} ${channel} channel has invalid packed hex data.`);
+      }
+      for (let offset = 0; offset < hex.length; offset += 2) {
+        const byte = Number.parseInt(hex.slice(offset, offset + 2), 16);
+        if (byte > 242) throw new Error(`BDS1 ${name} contains an invalid radix-3 byte.`);
+      }
+      if (paddingCount > 0) {
+        const finalByte = Number.parseInt(hex.slice(-2), 16);
+        for (let digitIndex = 5 - paddingCount; digitIndex < 5; digitIndex++) {
+          const power = 3 ** (4 - digitIndex);
+          if (Math.floor(finalByte / power) % 3 !== 1) {
+            throw new Error(`BDS1 ${name} has non-neutral radix-3 padding.`);
+          }
+        }
+      }
+    }
+  }
+}
+
 /** Validate BDS1 v1 header and its JSON metadata before a worker streams payload bytes. */
 export function parseBdsHeader(headerInput, metadataInput, fileSize) {
   const headerBytes = headerInput instanceof Uint8Array ? headerInput : new Uint8Array(headerInput);
@@ -63,6 +103,7 @@ export function parseBdsHeader(headerInput, metadataInput, fileSize) {
       || (metadata.osr !== undefined && metadata.osr !== osr)) {
     throw new Error("BDS1 metadata profile conflicts with the fixed header.");
   }
+  validateBoundaryGuards(metadata);
   return {
     sampleRate, bitDepth, channels, osr,
     frameCount: Number(frameCountBig),

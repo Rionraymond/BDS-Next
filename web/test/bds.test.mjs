@@ -41,3 +41,41 @@ test("rejects invalid profile, payload geometry, metadata, and file length", () 
   assert.throws(() => parseBdsHeader(valid.bytes.subarray(0, 44), badMetadata, valid.bytes.byteLength), /metadata profile/);
   assert.throws(() => parseBdsHeader(valid.bytes.subarray(0, 44), valid.metadataBytes, valid.bytes.byteLength - 1), /declared size/);
 });
+
+test("validates paired finite-file boundary metadata and neutral padding", () => {
+  const makeGuard = (hex) => ({
+    encoding: "radix3-5-trits-per-byte-hex",
+    symbols_per_channel: 3,
+    left: hex,
+    right: hex,
+  });
+  const metadata = {
+    codec: "BDS",
+    profile: "BDS4",
+    osr: 32,
+    interpolator_filter: { group_delay_output_samples: 3 },
+    pre_roll: makeGuard("04"),
+    post_roll: makeGuard("04"),
+  };
+  const valid = makeBds({ metadata });
+  assert.doesNotThrow(() => parseBdsHeader(valid.bytes.subarray(0, 44), valid.metadataBytes, valid.bytes.byteLength));
+
+  const unpaired = { ...metadata };
+  delete unpaired.post_roll;
+  const badPair = makeBds({ metadata: unpaired });
+  assert.throws(() => parseBdsHeader(badPair.bytes.subarray(0, 44), badPair.metadataBytes, badPair.bytes.byteLength), /present together/);
+
+  const badPadding = {
+    ...metadata,
+    post_roll: makeGuard("03"),
+  };
+  const badPadFile = makeBds({ metadata: badPadding });
+  assert.throws(() => parseBdsHeader(badPadFile.bytes.subarray(0, 44), badPadFile.metadataBytes, badPadFile.bytes.byteLength), /non-neutral/);
+
+  const invalidByte = {
+    ...metadata,
+    pre_roll: makeGuard("ff"),
+  };
+  const badByteFile = makeBds({ metadata: invalidByte });
+  assert.throws(() => parseBdsHeader(badByteFile.bytes.subarray(0, 44), badByteFile.metadataBytes, badByteFile.bytes.byteLength), /invalid radix-3 byte/);
+});
