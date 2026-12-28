@@ -535,6 +535,20 @@ mod tests {
     use crate::{parse_bds, BdsStreamReader};
     use std::io::Cursor;
 
+    /// Apply the final BDS1 header and equal-length metadata patch in place,
+    /// then append only the final partial payload byte(s).
+    fn apply_stream_final_parts(file: &mut Vec<u8>, final_parts: &[u8]) {
+        assert!(final_parts.len() >= crate::HEADER_SIZE);
+        let metadata_size = u32::from_le_bytes(final_parts[40..44].try_into().unwrap()) as usize;
+        let metadata_end = crate::HEADER_SIZE + metadata_size;
+        assert!(final_parts.len() >= metadata_end);
+        assert!(file.len() >= metadata_end);
+        file[..crate::HEADER_SIZE].copy_from_slice(&final_parts[..crate::HEADER_SIZE]);
+        file[crate::HEADER_SIZE..metadata_end]
+            .copy_from_slice(&final_parts[crate::HEADER_SIZE..metadata_end]);
+        file.extend_from_slice(&final_parts[metadata_end..]);
+    }
+
     fn tone(frames: usize, amplitude: f64, bin: usize) -> Vec<f64> {
         (0..frames).map(|n| amplitude * (2.0 * std::f64::consts::PI
             * bin as f64 * n as f64 / frames as f64).sin()).collect()
@@ -594,8 +608,7 @@ mod tests {
             assembled.extend(streaming.process(&left[start..end], &right[start..end]).unwrap());
         }
         let final_parts = streaming.finalize().unwrap();
-        assembled[..44].copy_from_slice(&final_parts[..44]);
-        assembled.extend_from_slice(&final_parts[44..]);
+        apply_stream_final_parts(&mut assembled, &final_parts);
         assert_eq!(assembled, buffered.finalize().unwrap());
     }
 
@@ -631,8 +644,7 @@ mod tests {
             let drain = stream.flush_dsp().unwrap();
             assembled.extend(drain);
             let final_parts = stream.finalize().unwrap();
-            assembled[..44].copy_from_slice(&final_parts[..44]);
-            assembled.extend_from_slice(&final_parts[44..]);
+            apply_stream_final_parts(&mut assembled, &final_parts);
             assert_eq!(assembled, expected);
         }
     }
@@ -686,8 +698,7 @@ mod tests {
         assembled.extend(encoder.flush_dsd().unwrap());
         assembled.extend(encoder.flush_dsp().unwrap());
         let final_parts = encoder.finalize().unwrap();
-        assembled[..44].copy_from_slice(&final_parts[..44]);
-        assembled.extend_from_slice(&final_parts[44..]);
+        apply_stream_final_parts(&mut assembled, &final_parts);
         let parsed = parse_bds(&assembled).unwrap();
         assert_eq!(parsed.header.sample_rate, 192_000);
         assert_eq!(parsed.header.bit_depth, 24);
@@ -713,8 +724,7 @@ mod tests {
         file_output.extend(file_encoder.flush_dsd().unwrap());
         file_output.extend(file_encoder.flush_dsp().unwrap());
         let file_final = file_encoder.finalize().unwrap();
-        file_output[..44].copy_from_slice(&file_final[..44]);
-        file_output.extend_from_slice(&file_final[44..]);
+        apply_stream_final_parts(&mut file_output, &file_final);
 
         let mut block_encoder = DsdBdsBlockEncoder::new(
             2_822_400, 65, 24, serde_json::json!({"source_name":"fixture.dsf"}),
@@ -728,8 +738,7 @@ mod tests {
         block_output.extend(block_encoder.flush_dsd().unwrap());
         block_output.extend(block_encoder.flush_dsp().unwrap());
         let block_final = block_encoder.finalize().unwrap();
-        block_output[..44].copy_from_slice(&block_final[..44]);
-        block_output.extend_from_slice(&block_final[44..]);
+        apply_stream_final_parts(&mut block_output, &block_final);
         assert_eq!(block_output, file_output);
         let parsed = parse_bds(&block_output).unwrap();
         assert_eq!(parsed.header.osr, 64);
