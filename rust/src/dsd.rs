@@ -165,6 +165,7 @@ pub struct DsdToPcm {
     pub rate: DsdRate,
     pub filter: DsdFir,
     history: Vec<i8>,
+    history_len: usize,
     write_index: usize,
     input_count: u64,
     next_output_index: u64,
@@ -180,8 +181,9 @@ impl DsdToPcm {
         let rate = dsd_rate_mapping(native_rate_hz)?;
         let filter = DsdFir::design(native_rate_hz, passband_edge_hz, stopband_edge_hz, attenuation_db)?;
         let history_len = filter.taps.len().div_ceil(DSD_RATIO_UP as usize) + 1;
+        let mirrored_history_len = history_len.checked_mul(3).ok_or(DsdError::CounterOverflow)?;
         Ok(Self {
-            rate, filter, history: vec![0; history_len], write_index: 0,
+            rate, filter, history: vec![0; mirrored_history_len], history_len, write_index: 0,
             input_count: 0, next_output_index: 0, flushed: false,
         })
     }
@@ -217,12 +219,15 @@ impl DsdToPcm {
         self.input_count.checked_add(bits.len() as u64).ok_or(DsdError::CounterOverflow)?;
         let mut output = Vec::new();
         for &bit in bits {
-            self.history[self.write_index] = bit;
+            let index = self.write_index;
+            self.history[index] = bit;
+            self.history[index + self.history_len] = bit;
+            self.history[index + 2 * self.history_len] = bit;
             self.input_count += 1;
             let available = self.input_count.checked_mul(DSD_RATIO_UP)
                 .ok_or(DsdError::CounterOverflow)?;
             self.emit_until(available, &mut output)?;
-            self.write_index = (self.write_index + 1) % self.history.len();
+            self.write_index = (self.write_index + 1) % self.history_len;
         }
         Ok(DsdPcmBlock {
             samples: output, input_bits_processed: self.input_count,
@@ -249,13 +254,16 @@ impl DsdToPcm {
             let min_n = oldest_intermediate.div_ceil(DSD_RATIO_UP);
             let mut acc = 0.0;
             if self.input_count > 0 && min_n <= max_n {
-                for n in min_n..=max_n {
-                    let tap_index = (t - n * DSD_RATIO_UP) as usize;
-                    if tap_index >= self.filter.taps.len() { continue; }
-                    let age = (last_input - n) as usize;
-                    let history_index = (self.write_index + self.history.len()
-                        - (age % self.history.len())) % self.history.len();
+                // Polyphase taps advance by the rational up-factor for each
+                // adjacent input sample. A triple-mirrored ring lets the dot
+                // product read contiguous history without a modulo per tap.
+                let age = (last_input - max_n) as usize;
+                let mut history_index = self.write_index + 2 * self.history_len - age;
+                let mut tap_index = (t - max_n * DSD_RATIO_UP) as usize;
+                for _ in min_n..=max_n {
                     acc += self.filter.taps[tap_index] * self.history[history_index] as f64;
+                    tap_index += DSD_RATIO_UP as usize;
+                    history_index -= 1;
                 }
             }
             output.push(acc);
@@ -286,7 +294,7 @@ impl DsdToPcm {
         // The convolution history accessor needs the last actual input as its
         // age-zero reference while draining the FIR tail.
         let next_write_index = self.write_index;
-        self.write_index = (self.write_index + self.history.len() - 1) % self.history.len();
+        self.write_index = (self.write_index + self.history_len - 1) % self.history_len;
         let result = self.emit_until(available, &mut output);
         self.write_index = next_write_index;
         result?;
