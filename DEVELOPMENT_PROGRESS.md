@@ -2,13 +2,19 @@
 
 Persistent implementation handoff log. Update after every completed roadmap step or meaningful milestone. Record verified facts only.
 
-## Current milestone — Step 4: DSP architecture and reference design (in progress)
+## Current milestone — Step 4: DSP architecture and executable baseline (in progress)
 
 **Container milestone:** metadata and parser hardening implemented; latest Rust CI passed on 2026-12-28.
 
 **Latest source validation commit:** `711d45f5950482491231d3ba5053b67be7a738b3`
 
 **GitHub Actions:** Rust CI run `52272250301` — success. Formatting, 9 metadata unit tests, 13 integration tests, and Clippy passed.
+
+### DSP baseline work (2026-12-28)
+- Added `tools/reference_dsp.py`, a deterministic f64 first-order ternary error-feedback baseline with synthetic silence, positive/negative DC, low-level tone, multitone, impulse, and near-full-scale cases.
+- The smoke matrix covers BDS4 at 44.1/48/88.2/96 kHz and BDS8 across low-rate, overlap, high-rate, and DSD-derived PCM target rates. Tone generation follows each listed PCM rate.
+- Reports symbol distribution, peak state, and overload count. CI now runs a 256-frame smoke matrix; local exploratory runs can use `--frames 2048` or higher.
+- Explicit limitation: this baseline has no interpolation/reconstruction filters and no FFT/spectral metrics. It is not a production encoder, does not validate BDS4/BDS8 fidelity, and must not be used for SNR or real-time claims. Next work is to add FIR/polyphase stages and spectral analysis, then independently evaluate candidate modulators.
 
 ### Added
 - Strict JSON syntax parsing for metadata JSON-object records.
@@ -65,7 +71,7 @@ Persistent implementation handoff log. Update after every completed roadmap step
 1. [x] BDSN v1 seekable writer and parser round-trip tests — CI passed.
 2. [x] Initial bounded-memory sequential reader — CI passed; 9 integration tests passed. Non-seekable adapters and bounded-memory writer index remain pending.
 3. [~] Metadata registry, JSON, artwork, BDLR, and adversarial validation implemented; latest CI passed (9 metadata unit tests, 10 integration tests). Cross-field validation and further parser/index corruption tests remain.
-4. [~] DSP architecture and reference-design planning; coefficients and encoder implementation not yet started.
+4. [~] DSP architecture and initial executable f64 baseline added; production interpolation/modulator design, spectral analysis, and coefficients remain unvalidated.
 5. [ ] WAV/FLAC/ALAC/DSF adapters and DSD-to-PCM conversion.
 6. [ ] Rust/WASM integration and browser application.
 7. [ ] Performance, memory, compatibility, and release validation.
