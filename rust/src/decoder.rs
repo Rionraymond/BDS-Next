@@ -714,4 +714,42 @@ mod tests {
         }
     }
 
+    #[test]
+    fn decoder_reconstruction_matches_one_shot_fir_with_prepended_preroll() {
+        for (profile, rate, osr) in [
+            (Profile::Bds4, 44_100, 32usize),
+            (Profile::Bds8, 48_000, 64usize),
+        ] {
+            let (bytes, _, _) = encoded(profile, rate, 257);
+            let parsed = crate::parse_bds(&bytes).unwrap();
+            let design = design_interpolator_for_rate(osr, rate, None, None, 80.0).unwrap();
+            let delay_symbols = design.group_delay_output_samples as usize;
+            let (pre_left, pre_right) =
+                decode_pre_roll(&parsed.metadata, delay_symbols).unwrap().unwrap();
+            let mut unpacker = TernaryUnpacker::new(parsed.header.symbol_count()).unwrap();
+            let symbols = unpacker.push(&parsed.payload).unwrap();
+            unpacker.finish().unwrap();
+            let mut payload_left = Vec::new();
+            let mut payload_right = Vec::new();
+            for frame in symbols.chunks_exact(osr * 2) {
+                payload_left.extend_from_slice(&frame[..osr]);
+                payload_right.extend_from_slice(&frame[osr..]);
+            }
+
+            let mut one_shot_left = pre_left.clone();
+            one_shot_left.extend_from_slice(&payload_left);
+            let mut one_shot_right = pre_right.clone();
+            one_shot_right.extend_from_slice(&payload_right);
+            let mut one_shot_left_reconstructor = TernaryReconstructor::new(&design).unwrap();
+            let mut one_shot_right_reconstructor = TernaryReconstructor::new(&design).unwrap();
+            let expected_left = one_shot_left_reconstructor.process(&one_shot_left).unwrap().samples;
+            let expected_right = one_shot_right_reconstructor.process(&one_shot_right).unwrap().samples;
+
+            let decoded = BdsStreamDecoder::new(Cursor::new(bytes)).unwrap().decode_all().unwrap();
+            let delay_frames = delay_symbols / osr;
+            assert_eq!(decoded.left, expected_left[delay_frames * 2..delay_frames * 2 + 257]);
+            assert_eq!(decoded.right, expected_right[delay_frames * 2..delay_frames * 2 + 257]);
+        }
+    }
+
 }
