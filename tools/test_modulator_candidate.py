@@ -5,7 +5,7 @@ import math
 import unittest
 
 from modulator_candidate import (
-    BDS4_CANDIDATE, BDS8_CANDIDATE, process, repeat_pcm,
+    BDS4_CANDIDATE, BDS8_CANDIDATE, TernaryModulator, process, repeat_pcm,
 )
 
 
@@ -61,13 +61,15 @@ class ModulatorCandidateTests(unittest.TestCase):
         source = repeat_pcm(_tone(512, 0.4, 11), 64)
         for config in (BDS4_CANDIDATE, BDS8_CANDIDATE):
             whole = process(source, config)
-            # This stateless API intentionally resets per call. The comparison
-            # is performed on one contiguous stream split/rejoined before call.
-            chunks = [source[:len(source)//3], source[len(source)//3:2*len(source)//3],
-                      source[2*len(source)//3:]]
-            self.assertEqual(tuple(v for chunk in chunks for v in chunk), source)
-            self.assertEqual(process(tuple(v for chunk in chunks for v in chunk),
-                                     config), whole)
+            stream = TernaryModulator(config)
+            cut1, cut2 = len(source) // 3, 2 * len(source) // 3
+            pieces = (source[:cut1], source[cut1:cut2], source[cut2:])
+            chunk_results = [stream.process(piece) for piece in pieces]
+            joined = tuple(symbol for result in chunk_results for symbol in result.symbols)
+            self.assertEqual(joined, whole.symbols)
+            self.assertEqual(stream.peak1, whole.peak_state_1)
+            self.assertEqual(stream.peak2, whole.peak_state_2)
+            self.assertEqual(stream.overloads, whole.overload_count)
 
     def test_invalid_samples_and_configuration_are_rejected(self) -> None:
         for bad in (float("nan"), float("inf"), 1.01, -1.01):
