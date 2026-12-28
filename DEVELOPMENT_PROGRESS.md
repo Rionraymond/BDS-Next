@@ -27,6 +27,7 @@
 - Kaiser low-pass rational resampler and independent stereo contexts.
 - Streaming stereo DSF header/fmt/data reader, block deinterleaving, LSB-first bit unpacking, and final padding removal.
 - Whole-file conversion with fractional-delay compensation, nominal duration trimming, and conversion provenance metadata.
+- A deterministic DSD64/128/256/512 throughput benchmark is included in CI; it reports native-rate real-time factor and FIR-tail output geometry.
 - Still experimental; the whole-file path buffers PCM in memory. It is not yet a qualified production import path.
 
 ### WebAssembly and browser

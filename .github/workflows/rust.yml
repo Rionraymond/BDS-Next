@@ -59,6 +59,9 @@ jobs:
           cargo run --release --example benchmark_dsp -- BDS8 48000 4096
           cargo run --release --example benchmark_dsp -- BDS8 192000 4096
           cargo run --release --example benchmark_dsp -- BDS8 1536000 4096
+      - name: Benchmark DSD 10/147 resampler
+        working-directory: rust
+        run: cargo run --release --example benchmark_dsd
       - name: Test deterministic DSP stimulus generators
         run: python3 -m unittest discover -s ../tools -p 'test_*.py' -v
       - name: Run reference DSP baseline matrix
