@@ -85,6 +85,12 @@ fn prepare_metadata(profile: Profile, mut metadata: Value, dsp: &StereoEncoder) 
         "left": "0".repeat(packed_hex_len),
         "right": "0".repeat(packed_hex_len)
     });
+    let post_roll = serde_json::json!({
+        "encoding": "radix3-5-trits-per-byte-hex",
+        "symbols_per_channel": pre_roll_symbols,
+        "left": "0".repeat(packed_hex_len),
+        "right": "0".repeat(packed_hex_len)
+    });
     if let Some(existing) = object.get("latency") {
         if existing != &latency { return Err(EncoderError::InvalidMetadata); }
     } else {
@@ -99,6 +105,11 @@ fn prepare_metadata(profile: Profile, mut metadata: Value, dsp: &StereoEncoder) 
         if existing != &pre_roll { return Err(EncoderError::InvalidMetadata); }
     } else {
         object.insert("pre_roll".to_owned(), pre_roll);
+    }
+    if let Some(existing) = object.get("post_roll") {
+        if existing != &post_roll { return Err(EncoderError::InvalidMetadata); }
+    } else {
+        object.insert("post_roll".to_owned(), post_roll);
     }
     Ok(metadata)
 }
@@ -127,12 +138,16 @@ fn update_pre_roll_metadata(
     metadata: &mut Value, dsp: &StereoEncoder,
 ) -> Result<(), EncoderError> {
     let (left, right) = dsp.pre_roll_symbols();
+    let (post_left, post_right) = dsp.post_roll_symbols();
     let expected = dsp.interpolation_delay_output_symbols();
-    if left.len() != expected || right.len() != expected {
+    if left.len() != expected || right.len() != expected
+        || post_left.len() != expected || post_right.len() != expected {
         return Err(EncoderError::FrameCountMismatch);
     }
     let left_hex = pack_symbols_hex(left)?;
     let right_hex = pack_symbols_hex(right)?;
+    let post_left_hex = pack_symbols_hex(post_left)?;
+    let post_right_hex = pack_symbols_hex(post_right)?;
     let object = metadata.as_object_mut().ok_or(EncoderError::InvalidMetadata)?;
     let pre_roll = object.get_mut("pre_roll").and_then(Value::as_object_mut)
         .ok_or(EncoderError::InvalidMetadata)?;
@@ -148,6 +163,20 @@ fn update_pre_roll_metadata(
     }
     pre_roll.insert("left".to_owned(), Value::String(left_hex));
     pre_roll.insert("right".to_owned(), Value::String(right_hex));
+    let post_roll = object.get_mut("post_roll").and_then(Value::as_object_mut)
+        .ok_or(EncoderError::InvalidMetadata)?;
+    if post_roll.get("encoding").and_then(Value::as_str)
+            != Some("radix3-5-trits-per-byte-hex")
+        || post_roll.get("symbols_per_channel").and_then(Value::as_u64)
+            != Some(expected as u64)
+        || post_roll.get("left").and_then(Value::as_str).map(str::len)
+            != Some(post_left_hex.len())
+        || post_roll.get("right").and_then(Value::as_str).map(str::len)
+            != Some(post_right_hex.len()) {
+        return Err(EncoderError::InvalidMetadata);
+    }
+    post_roll.insert("left".to_owned(), Value::String(post_left_hex));
+    post_roll.insert("right".to_owned(), Value::String(post_right_hex));
     Ok(())
 }
 
