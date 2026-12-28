@@ -26,7 +26,8 @@ def _group_summary(cases: list[dict]) -> list[dict]:
         both_valid = [case for case in group
                       if case["left_tracking_valid"] and case["right_tracking_valid"]]
         def median_metric(rows: list[dict], channel: str, metric: str):
-            values = [row[channel][metric] for row in rows]
+            values = [row[channel][metric] for row in rows
+                      if row[channel][metric] is not None and math.isfinite(row[channel][metric])]
             return median(values) if values else None
         summaries.append({
             "profile": profile, "candidate": candidate, "case_count": len(group),
@@ -43,6 +44,15 @@ def _group_summary(cases: list[dict]) -> list[dict]:
                 for row in group),
         })
     return summaries
+
+
+def _mark_untracked_channel(channel: dict) -> None:
+    """Represent an absent fundamental as unavailable, never as a great/bad dB score."""
+    if channel["fundamental_peak"] <= 1e-12:
+        for key in ("gain_db", "thdn_db",
+                    "in_band_residual_db_relative_to_fundamental",
+                    "above_cutoff_residual_db_relative_to_fundamental"):
+            channel[key] = None
 
 
 def run_matrix(frames: int = 256, warmup: int = 256) -> dict:
@@ -62,6 +72,8 @@ def run_matrix(frames: int = 256, warmup: int = 256) -> dict:
                         case["frequency_fraction_of_nyquist"] = fraction
                         case["left_tracking_valid"] = case["left"]["fundamental_peak"] > 1e-12
                         case["right_tracking_valid"] = case["right"]["fundamental_peak"] > 1e-12
+                        _mark_untracked_channel(case["left"])
+                        _mark_untracked_channel(case["right"])
                         cases.append(case)
     return {
         "status": "experimental_reconstructed_pcm_topology_phase_comparison",

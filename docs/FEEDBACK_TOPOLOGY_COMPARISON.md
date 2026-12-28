@@ -15,7 +15,7 @@ Run `python3 tools/measure_topology_comparison.py`. The matrix covers:
 - three coherent frequency positions (10%, 30%, 45% of source Nyquist);
 - four left-channel phases (0, π/2, π, 3π/2), with a fixed +0.37-radian right-channel phase offset.
 
-This is 192 cases. The CI matrix uses 256 analyzed frames and a 256-frame warmup. Each case reports both reconstructed channels, fundamental tracking, gain, THD+N, residual bands, state peaks, and overload counters. Group summaries explicitly count missing/invalid fundamental tracking and compute median gain/THD+N only for validly tracked cases; a missing tone is never treated as an excellent residual result.
+This is 192 cases. The CI matrix uses 256 analyzed frames and a 256-frame warmup. Each case reports both reconstructed channels, fundamental tracking, gain, THD+N, residual bands, state peaks, and overload counters. Group summaries explicitly count missing/invalid fundamental tracking and compute median gain/THD+N only for validly tracked cases. If a channel does not track its fundamental, its relative dB metrics are JSON null rather than infinity or a misleading finite score.
 
 ## Interpretation and decision rule
 

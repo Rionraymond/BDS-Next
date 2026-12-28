@@ -33,9 +33,21 @@ class TopologyComparisonTests(unittest.TestCase):
             self.assertTrue(case["candidate"].endswith(("-A", "-B", "-X")))
             self.assertTrue(any(math.isclose(case["left_phase_rad"], phase)
                                 for phase in report["left_phase_radians"]))
-            for channel in ("left","right"):
-                self.assertGreaterEqual(case[channel]["fundamental_peak"],0.0)
-                self.assertTrue(math.isfinite(case[channel]["thdn_db"]))
+            for channel_name, valid_key in (("left", "left_tracking_valid"),
+                                            ("right", "right_tracking_valid")):
+                channel=case[channel_name]
+                self.assertGreaterEqual(channel["fundamental_peak"],0.0)
+                if case[valid_key]:
+                    for metric in ("gain_db", "thdn_db",
+                                   "in_band_residual_db_relative_to_fundamental",
+                                   "above_cutoff_residual_db_relative_to_fundamental"):
+                        self.assertIsNotNone(channel[metric])
+                        self.assertTrue(math.isfinite(channel[metric]))
+                else:
+                    for metric in ("gain_db", "thdn_db",
+                                   "in_band_residual_db_relative_to_fundamental",
+                                   "above_cutoff_residual_db_relative_to_fundamental"):
+                        self.assertIsNone(channel[metric])
             self.assertEqual(case["overload_count_left"],0)
             self.assertEqual(case["overload_count_right"],0)
         for summary in report["group_summaries"]:
