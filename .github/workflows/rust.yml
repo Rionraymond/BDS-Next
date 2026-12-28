@@ -116,7 +116,7 @@ jobs:
         run: python3 ../tools/benchmark_reference.py --frames 512 --chunk-frames 128
       - name: Package production browser build
         run: |
-          cd web
+          cd ../web
           cp README.md dist/README.txt
           printf "BDS-Next Studio\nCommit: %s\nRun: %s\n" "$GITHUB_SHA" "$GITHUB_RUN_ID" > dist/BUILD_INFO.txt
           zip -qr "../BDS-Next-Studio-web-${GITHUB_SHA:0:12}.zip" dist
