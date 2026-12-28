@@ -4,11 +4,7 @@ Persistent implementation handoff log. Update after every completed roadmap step
 
 ## Current milestone — Step 4: DSP architecture and executable baseline (in progress)
 
-**Container milestone:** metadata and parser hardening implemented; latest Rust CI passed on 2026-12-28.
-
-**Latest source validation commit:** `711d45f5950482491231d3ba5053b67be7a738b3`
-
-**GitHub Actions:** Rust CI run `52272250301` — success. Formatting, 9 metadata unit tests, 13 integration tests, and Clippy passed.
+**Container direction:** established BDS1 v1 with `.bds` extension. The previous BDSN container implementation is superseded and removed; see the correction entry near the end of this log. BDS1 migration validation is pending.
 
 ### DSP baseline work (2026-12-28)
 - Replaced arbitrary fixed-frequency stimuli with deterministic generators in `tools/reference_dsp.py`. Stationary tones use integer DFT bins derived from each record length and actual PCM rate, giving coherent records and known RMS; no stochastic noise is injected.
@@ -38,7 +34,7 @@ Persistent implementation handoff log. Update after every completed roadmap step
 - Metadata JSON records are syntax-checked as objects, but their application-specific key schemas remain intentionally unconstrained because the frozen registry does not define exact JSON keys. DSD conversion provenance still needs semantic validation once its exact schema is defined.
 - Step 2 still has the previously documented seekable-only reader and in-memory writer index limitations.
 
-## Previous milestone — Step 2: bounded-memory sequential reader
+## Superseded historical work — BDSN sequential reader (not part of current format)
 
 **Validation:** commit `d5dfe434f3b5272fd85a860ad8c4c60bc626e868`, CI run `52270143552` — success. Formatting, 9 integration tests, and Clippy passed.
 
@@ -56,7 +52,7 @@ Persistent implementation handoff log. Update after every completed roadmap step
 - Writer retains index entries in memory, with a one-million-entry cap.
 - Local Rust toolchain is unavailable in this hosted editing environment; GitHub Actions is the compilation authority.
 
-## Previous milestone — Step 1: BDSN v1 seekable writer
+## Superseded historical work — BDSN v1 writer (removed; do not use)
 
 **Validation:** commit `4da0824ffe6d7aa9af9122216b765059f4786c60`, CI run `52269367377` — success. 7 tests passed and Clippy passed.
 
@@ -69,8 +65,8 @@ Persistent implementation handoff log. Update after every completed roadmap step
 
 ## Roadmap state
 
-1. [x] BDSN v1 seekable writer and parser round-trip tests — CI passed.
-2. [x] Initial bounded-memory sequential reader — CI passed; 9 integration tests passed. Non-seekable adapters and bounded-memory writer index remain pending.
+1. [x] Existing BDS1 v1 `.bds` parser/writer/reader replacement implemented; migration CI pending.
+2. [ ] BDS1 v1 compatibility fixtures and OSR64 reader/writer validation.
 3. [~] Metadata registry, JSON, artwork, BDLR, and adversarial validation implemented; latest CI passed (9 metadata unit tests, 10 integration tests). Cross-field validation and further parser/index corruption tests remain.
 4. [~] DSP architecture and initial executable f64 baseline added; production interpolation/modulator design, spectral analysis, and coefficients remain unvalidated.
 5. [ ] WAV/FLAC/ALAC/DSF adapters and DSD-to-PCM conversion.
