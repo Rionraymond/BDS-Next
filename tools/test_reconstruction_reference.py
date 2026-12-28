@@ -60,6 +60,23 @@ class ReconstructionTests(unittest.TestCase):
         recon.reset()
         self.assertEqual(first, recon.process(source).samples)
 
+
+    def test_flush_emits_complete_fir_tail_and_is_idempotent(self):
+        recon = TernaryReconstructor(32, 48000)
+        first = recon.process((1,) + (0,) * 31)
+        tail = recon.flush()
+        self.assertGreater(len(first.samples) + len(tail.samples), len(first.samples))
+        self.assertEqual(len(tail.samples),
+                         (len(recon.taps) - 1 + recon.decimation_phase
+                          - ((32 - 1) % 32)) // 32 + 1)
+        self.assertLess(abs(tail.samples[-1]), 1e-12)
+        again = recon.flush()
+        self.assertEqual(again.samples, ())
+        with self.assertRaises(RuntimeError):
+            recon.process((0,))
+        recon.reset()
+        self.assertEqual(recon.process((0,) * 32).output_frames_emitted, 1)
+
     def test_rejects_non_ternary_or_non_finite_input(self):
         recon = TernaryReconstructor(32, 48000)
         with self.assertRaises(ValueError):
