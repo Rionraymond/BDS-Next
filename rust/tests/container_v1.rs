@@ -188,3 +188,21 @@ fn streaming_reader_rejects_truncated_payload() {
     let mut payload = [0u8; 13];
     assert!(reader.read_next_chunk(&mut payload).is_err());
 }
+
+
+#[test]
+fn streaming_reader_allows_retry_after_undersized_buffer() {
+    use bdsn_core::BdsnStreamReader;
+    use std::io::Cursor;
+
+    let bytes = minimal_valid_bdsn();
+    let mut reader = BdsnStreamReader::new(Cursor::new(bytes)).unwrap();
+    let mut too_small = [0u8; 12];
+    assert!(reader.read_next_chunk(&mut too_small).is_err());
+
+    let mut adequate = [0u8; 13];
+    let chunk = reader.read_next_chunk(&mut adequate).unwrap().unwrap();
+    assert_eq!(chunk.sequence, 0);
+    assert_eq!(adequate, [121u8; 13]);
+    reader.finish().unwrap();
+}
