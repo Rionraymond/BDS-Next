@@ -7,10 +7,13 @@ const PLAYBACK_PREBUFFER_SECONDS = 2;
 const MAX_STREAM_SAMPLE_RATE = 192_000;
 
 export class BdsRealtimePlayer {
-  constructor({ onStatus = () => {}, onBuffer = () => {}, onState = () => {} } = {}) {
+  constructor({ onStatus = () => {}, onBuffer = () => {}, onState = () => {}, onEnded = () => {} } = {}) {
     this.onStatus = onStatus;
     this.onBuffer = onBuffer;
     this.onState = onState;
+    this.onEnded = onEnded;
+    this.gain = null;
+    this.volume = 1;
     this.file = null;
     this.info = null;
     this.supported = false;
@@ -114,7 +117,10 @@ export class BdsRealtimePlayer {
         outputChannelCount: [2],
         processorOptions: { totalFrames: this.info.frameCount },
       });
-      this.node.connect(context.destination);
+      this.gain = context.createGain();
+      this.gain.gain.value = this.volume;
+      this.node.connect(this.gain);
+      this.gain.connect(context.destination);
       this.node.port.onmessage = (event) => this._handleWorkletMessage(event.data);
 
       this.worker = new Worker(new URL("./encoder.worker.js", import.meta.url), { type: "module" });
@@ -130,6 +136,15 @@ export class BdsRealtimePlayer {
       this.onStatus("Validating the complete BDS1 payload and CRC32 before playback…");
     } catch (error) {
       await this.stop(`Streaming playback could not start: ${error.message}`);
+    }
+  }
+
+  setVolume(value) {
+    const volume = Number(value);
+    if (!Number.isFinite(volume)) return;
+    this.volume = Math.max(0, Math.min(1, volume));
+    if (this.gain && this.context) {
+      this.gain.gain.setTargetAtTime(this.volume, this.context.currentTime, 0.015);
     }
   }
 
@@ -160,6 +175,10 @@ export class BdsRealtimePlayer {
       try { this.node.disconnect(); } catch (_) { /* already disconnected */ }
     }
     this.node = null;
+    if (this.gain) {
+      try { this.gain.disconnect(); } catch (_) { /* already disconnected */ }
+    }
+    this.gain = null;
     if (this.context) {
       try { await this.context.close(); } catch (_) { /* preserve caller state */ }
     }
@@ -321,7 +340,7 @@ export class BdsRealtimePlayer {
       this._requestMore();
     } else if (message.type === "ended") {
       const summary = `Playback complete · CRC32 verified · ${this.underruns} buffer underruns · ${this.clippedSamples} clipped samples`;
-      void this.stop(summary);
+      void this.stop(summary).then(() => this.onEnded());
     } else if (message.type === "error") {
       void this.stop(`AudioWorklet error: ${message.message}`);
     }
