@@ -25,6 +25,8 @@ The Rust crate bds-core provides the BDS1 v1 parser, incremental writer, bounded
 
 The encoder API is stateful and processes bounded stereo blocks while retaining FIR, modulator and packer state. The file writer requires a declared frame count so it can validate payload geometry and patch the final header/CRC. A separate BdsStreamEncoder emits a small prefix, bounded payload blocks, and the final header/tail; the browser writes these blocks directly to a user-selected file where the File System Access API is available. The on-disk payload remains contiguous and the 44-byte header is patched at finalization. DSP coefficients remain experimental. Measured low-level THD+N/tracking results are not acceptable for a high-resolution release, and successful file generation is not evidence of audio transparency.
 
+**Decoder status:** the BDS1 container reader and incremental radix-3 symbol unpacker are implemented, but a complete profile-matched PCM decoder and browser playback path remain roadmap work.
+
 See docs/RUST_DSP_PORT.md, docs/VALIDATION_SNAPSHOT_2026-12-28.md and DEVELOPMENT_PROGRESS.md.
 
 ## DSD conversion targets
