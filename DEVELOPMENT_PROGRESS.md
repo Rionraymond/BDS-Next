@@ -321,3 +321,10 @@ After each completed roadmap step, update this file with date, commit, implement
 - This is measurement infrastructure only. The production signal path is unchanged; current matrix THD+N results remain unaligned and should not be compared as phase-aligned residuals.
 - CI validation pending.
 - Next: validate the alignment helper against the actual full-chain coherent-tone output, then test alias rejection and transient response.
+
+
+### Fractional-delay helper CI validation (2026-12-28)
+- GitHub Actions run #159 (`52290613543`), commit `3714c05e2f94ae17b493ff3bca1ade200b12b9cd`, completed successfully.
+- Rust formatting, Rust tests, Clippy, all 84 Python tests, the deterministic reference matrix, coherent-tone measurements, modulator stability/intermodulation/PSD matrices, and the 40-case reconstructed-PCM matrix passed.
+- The new fractional-delay helper passed its coherent-tone compensation test and exact integer/zero-delay path tests in this run. A separate follow-up run #160 adds explicit BDS4/BDS8 end-to-end delay-component recomposition coverage and is still running.
+- Run #158 had caught a test-only exact-float-equality issue in the zero-delay path; the helper was corrected to use a direct bit-exact sample shift for integer delays. No codec DSP coefficients or BDS1 container behavior changed.
