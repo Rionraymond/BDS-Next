@@ -40,15 +40,22 @@ function setRunning(value) {
   encodeButton.textContent = isDecodeOperation(selectedFile) ? "Decode to WAV" : "Encode .bds";
 }
 function clearDownload() {
-  if (outputUrl) URL.revokeObjectURL(outputUrl);
-  outputUrl = null;
-  downloadLink.hidden = true;
-  downloadLink.removeAttribute("href");
   audioPreview.pause();
   audioPreview.removeAttribute("src");
   audioPreview.load();
   audioPreview.hidden = true;
+  if (outputUrl) URL.revokeObjectURL(outputUrl);
+  outputUrl = null;
+  downloadLink.hidden = true;
+  downloadLink.removeAttribute("href");
 }
+
+audioPreview.addEventListener("error", () => {
+  setStatus(
+    "Browser could not play this preview.",
+    "The decoded WAV is still available to download; browser audio support can vary with PCM format and sample rate.",
+  );
+});
 
 fileInput.addEventListener("change", () => {
   selectedFile = fileInput.files?.[0] ?? null;
