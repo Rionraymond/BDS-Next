@@ -394,7 +394,7 @@ impl StereoEncoder {
         let osr = profile.osr() as usize;
         let delay = left_encoder.design.group_delay_output_samples;
         if !delay.is_finite() || delay < 0.0 || delay.fract() != 0.0
-            || (delay as usize) % osr != 0
+            || !(delay as usize).is_multiple_of(osr)
             || right_encoder.design.group_delay_output_samples != delay {
             return Err(DspError::InvalidFirEdges);
         }

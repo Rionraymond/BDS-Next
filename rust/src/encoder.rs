@@ -326,7 +326,7 @@ mod tests {
             let expected = buffered.finalize().unwrap();
             let parsed = parse_bds(&expected).unwrap();
             assert_eq!(parsed.header.frame_count, frames as u64);
-            assert_eq!(parsed.header.payload_size, ((frames as u64 * 2 * profile.osr() as u64) + 4) / 5);
+            assert_eq!(parsed.header.payload_size, (frames as u64 * 2 * profile.osr() as u64).div_ceil(5));
 
             let mut stream = BdsStreamEncoder::new(profile, rate, 24, frames as u64, metadata).unwrap();
             let mut assembled = stream.prefix();
