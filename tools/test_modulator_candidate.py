@@ -80,9 +80,12 @@ class ModulatorCandidateTests(unittest.TestCase):
                 "bad", 16, 2.0, -1.0))
 
     def test_overload_is_reported_not_hidden_by_a_clamp(self) -> None:
-        result = process((1.0,) * 8192, BDS4_CANDIDATE)
+        result = process((0.999,) * 8192, BDS4_CANDIDATE)
         self.assertGreater(result.overload_count, 0)
         self.assertGreater(result.peak_state_1, BDS4_CANDIDATE.state_limit)
+        # This stress case also demonstrates that overload margin differs by profile.
+        bds8 = process((0.999,) * 8192, BDS8_CANDIDATE)
+        self.assertEqual(bds8.overload_count, 0)
 
 
 if __name__ == "__main__":
