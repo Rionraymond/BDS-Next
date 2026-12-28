@@ -24,8 +24,8 @@ fn rejects_bds4_outside_its_rate_range() {
 #[test]
 fn rejects_metadata_osr_that_disagrees_with_header() {
     let mut bytes = fixture(64);
-    let marker = b"\\"osr\\":64";
-    let replacement = b"\\"osr\\":32";
+    let marker = br#""osr":64"#;
+    let replacement = br#""osr":32"#;
     let pos = bytes.windows(marker.len()).position(|w| w == marker).unwrap();
     bytes[pos..pos + marker.len()].copy_from_slice(replacement);
     assert!(parse_bds(&bytes).is_err());
