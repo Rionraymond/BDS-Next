@@ -45,6 +45,6 @@ The design target is not equivalent to measured end-to-end response. The modulat
 - Coefficients are experimental and measured low-level reconstructed-PCM quality is poor.
 - Exact Python/Rust golden-vector parity is still needed across sample rates, cutoffs and signal classes.
 - Real-time operation and memory bounds for long/high-rate input are not yet qualified.
-- The DSD 10/147 resampler and streaming stereo DSF reader are implemented experimentally, but fractional-delay compensation and exact output-duration trimming are not implemented.
-- WASM bindings, browser workers, AudioWorklet playback and browser output verification are not implemented.
+- The DSD 10/147 resampler and streaming stereo DSF reader are implemented experimentally, including fractional-delay compensation, nominal duration trimming and conversion provenance. The whole-file conversion path buffers PCM and is not production-qualified.
+- wasm-bindgen bindings, a Vite browser WAV worker, and a BDS1 CRC smoke test are implemented. AudioWorklet playback, large-file OPFS spooling, browser DSD/DSF input and device output verification are not implemented.
 - No lossless, transparent or bit-perfect claim is warranted.
