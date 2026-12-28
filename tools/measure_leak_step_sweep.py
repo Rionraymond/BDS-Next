@@ -4,7 +4,7 @@ import argparse
 import json
 
 from measure_headroom_dc import run_case
-from modulator_candidate import ModulatorConfig
+from modulator_candidate import BDS8_EF2_ADAPTIVE_LEAK, ModulatorConfig
 
 LEAK_RADII = (0.980, 0.985, 0.990, 0.9925, 0.995, 0.9975, 0.999)
 
@@ -16,6 +16,7 @@ def run_matrix(frames: int = 512, warmup: int = 256) -> dict:
          ModulatorConfig(f"BDS8-EF2-I1-L{radius:.4f}", 64, 1.0 + radius, -radius))
         for radius in LEAK_RADII
     )
+    configs.append((BDS8_EF2_ADAPTIVE_LEAK.name, BDS8_EF2_ADAPTIVE_LEAK))
     cases = [
         run_case("BDS8", 48_000, "near_full_scale_step", frames, warmup, config)
         for _, config in configs

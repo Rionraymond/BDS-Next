@@ -15,6 +15,7 @@ class ModulatorConfig:
     feedback_1: float
     feedback_2: float
     state_limit: float = 16.0
+    adaptive_leak: tuple[float, float, float, float] | None = None
 
 # Existing second-order reference baselines. Do not change without qualification.
 BDS4_CANDIDATE = ModulatorConfig("BDS4-EF2-A", 32, 2.0, -1.0)
@@ -27,6 +28,13 @@ BDS8_EF1_CANDIDATE = ModulatorConfig("BDS8-EF1-X", 64, 1.0, 0.0)
 # Raw-symbol screening found better BDS8 low-level tracking with a leaky pole at 0.99.
 # This remains experimental until reconstructed-PCM and broadband validation pass.
 BDS8_EF2_LEAK_099 = ModulatorConfig("BDS8-EF2-B-I1-L0.990", 64, 1.99, -0.99)
+
+# Smoothly use the low-level leaky pole below 0.01 FS and return to the
+# original BDS8 baseline feedback by 0.10 FS to reduce transient overload.
+BDS8_EF2_ADAPTIVE_LEAK = ModulatorConfig(
+    "BDS8-EF2-ADAPT-L0.990-H0.875-A0.010-0.100",
+    64, 1.99, -0.99, 16.0, (0.99, 0.875, 0.01, 0.10),
+)
 
 @dataclass(frozen=True)
 class ModulatorResult:
@@ -55,6 +63,12 @@ class TernaryModulator:
         if not all(math.isfinite(v) for v in (config.feedback_1,config.feedback_2,config.state_limit)):
             raise ValueError("modulator parameters must be finite")
         if config.state_limit<=0: raise ValueError("state limit must be positive")
+        if config.adaptive_leak is not None:
+            if len(config.adaptive_leak) != 4 or not all(math.isfinite(v) for v in config.adaptive_leak):
+                raise ValueError("adaptive leak parameters must contain four finite values")
+            low_r, high_r, low_amp, high_amp = config.adaptive_leak
+            if not (0.0 < high_r <= low_r < 1.0 and 0.0 <= low_amp < high_amp):
+                raise ValueError("adaptive leak pole/threshold values are invalid")
         self.config=config
         self.s1=self.s2=0.0
         self.peak1=self.peak2=0.0
@@ -70,7 +84,16 @@ class TernaryModulator:
             raise ValueError("modulator input must be finite and within [-2, 2]")
         for x in values:
             if abs(x)>0.95: self.clipped+=1
-            v=x+self.config.feedback_1*self.s1+self.config.feedback_2*self.s2
+            feedback_1=self.config.feedback_1
+            feedback_2=self.config.feedback_2
+            if self.config.adaptive_leak is not None:
+                low_r, high_r, low_amp, high_amp = self.config.adaptive_leak
+                blend = max(0.0, min(1.0, (abs(x) - low_amp) / (high_amp - low_amp)))
+                blend = blend * blend * (3.0 - 2.0 * blend)
+                pole = low_r + (high_r - low_r) * blend
+                feedback_1 = 1.0 + pole
+                feedback_2 = -pole
+            v=x+feedback_1*self.s1+feedback_2*self.s2
             q=_quantize(v); error=v-q
             self.s2,self.s1=self.s1,error
             self.peak1=max(self.peak1,abs(self.s1)); self.peak2=max(self.peak2,abs(self.s2))

@@ -5,8 +5,8 @@ from measure_leak_step_sweep import run_matrix
 class LeakStepSweepTests(unittest.TestCase):
     def test_all_candidates_have_finite_step_diagnostics(self):
         result = run_matrix(256, 128)
-        self.assertEqual(result["case_count"], 8)
-        self.assertEqual(len(result["cases"]), 8)
+        self.assertEqual(result["case_count"], 9)
+        self.assertEqual(len(result["cases"]), 9)
         for case in result["cases"]:
             self.assertTrue(case["left"]["all_finite"])
             self.assertTrue(case["right"]["all_finite"])
