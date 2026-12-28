@@ -4,6 +4,7 @@
 //! the 44-byte .bds header + UTF-8 JSON metadata + Radix-3 payload.
 
 pub mod modulator;
+mod simd;
 pub mod dsp;
 pub mod encoder;
 pub mod dsd;

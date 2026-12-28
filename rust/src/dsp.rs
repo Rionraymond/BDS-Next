@@ -261,6 +261,7 @@ pub struct TernaryReconstructor {
     input_count: u64,
     output_count: u64,
     decimation_phase: usize,
+    dot_product: crate::simd::DotProduct,
     flushed: bool,
 }
 impl TernaryReconstructor {
@@ -274,7 +275,8 @@ impl TernaryReconstructor {
         let len = taps.len();
         Ok(Self {
             osr, taps, history: vec![0.0; len.saturating_mul(2)], write_index: 0,
-            input_count: 0, output_count: 0, decimation_phase, flushed: false,
+            input_count: 0, output_count: 0, decimation_phase,
+            dot_product: crate::simd::select_dot_product(), flushed: false,
         })
     }
     pub fn reset(&mut self) {
@@ -299,11 +301,7 @@ impl TernaryReconstructor {
             self.history[self.write_index + tap_len] = symbol as f64;
             if (self.input_count % self.osr as u64) as usize == self.decimation_phase {
                 let history = &self.history[self.write_index..self.write_index + tap_len];
-                let mut acc = 0.0;
-                for (&coefficient, &value) in self.taps.iter().zip(history.iter()) {
-                    acc += coefficient * value;
-                }
-                output.push(acc);
+                output.push((self.dot_product)(&self.taps, history));
                 self.output_count += 1;
             }
             self.input_count += 1;
