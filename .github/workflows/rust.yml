@@ -101,5 +101,7 @@ jobs:
         run: python3 ../tools/measure_headroom_dc.py --frames 512 --warmup 256
       - name: Sweep BDS8 leaky-integrator high-level step stress
         run: python3 ../tools/measure_leak_step_sweep.py --frames 512 --warmup 256
+      - name: Measure adaptive BDS8 feedback amplitude transition
+        run: python3 ../tools/measure_adaptive_transition.py --frames 256 --warmup 256
       - name: Benchmark chunked Python reference pipeline
         run: python3 ../tools/benchmark_reference.py --frames 512 --chunk-frames 128

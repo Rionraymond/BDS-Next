@@ -48,7 +48,7 @@
 - Optimized Rust benchmark example, stereo integrity diagnostics, and a full-chain headroom/DC/silence matrix are now part of CI; latest numerical results remain pending the current validation run.
 - A 480-case raw-symbol integrator/leaky-pole sweep found a promising BDS8 pole candidate at 0.99. It has not been promoted; reconstructed-PCM and broadband results are required first.
 - The 240-case reconstructed-PCM matrix found that fixed BDS8 leak 0.990 improves low-level tracking and THD+N but worsens near-full-scale step overload/overshoot. It remains experimental.
-- An adaptive leak candidate is now being tested in an expanded 288-case reconstructed-PCM matrix and nine-candidate high-level step stress sweep.
+- An adaptive leak candidate is being tested in a 288-case reconstructed-PCM matrix, nine-candidate high-level step stress sweep, and a 24-case mid-level amplitude-transition matrix.
 
 ## Remaining work, in order
 
