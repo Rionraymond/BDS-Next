@@ -73,11 +73,12 @@ Recommended BDS-Next keys:
 - `conversion`: DSD/DSF conversion ratio, filter, implementation version, and parameters when applicable
 - `encoder`: implementation/build and profile details
 - `latency`: interpolation group delay, whole-frame advance, and residual delay.
-- `interpolator_filter`: optional reconstruction coefficient identity and parameters (`design`, `revision`, source cutoff, transition width, attenuation target, tap count, and group delay). When present, a decoder must reproduce and validate this design; unknown revisions must not be silently interpreted as the current filter.
+- `interpolator_filter`: reconstruction coefficient identity and parameters (`design`, `revision`, source cutoff, transition width, attenuation target, tap count, and group delay). A decoder must reproduce and validate this design; unknown revisions must not be silently interpreted as the current filter.
+- `pre_roll` and `post_roll`: optional per-channel interpolation guard symbols for finite-file reconstruction. Each object contains `encoding: "radix3-5-trits-per-byte-hex"`, `symbols_per_channel`, and lowercase/uppercase hexadecimal `left` and `right` packed Radix-3 byte strings. New encoders write both fields with exactly one interpolator group-delay window per channel. Decoders prepend `pre_roll`, decode the contiguous payload, append `post_roll`, and then apply the reconstruction FIR delay. Legacy files without these fields remain readable with legacy edge handling; a file containing only one guard field or invalid guard symbols must be rejected.
 - `encoder_diagnostics`: optional diagnostics, not required for playback.
 - `tags`: optional title, artist, album, genre, date, track/disc information, comments, and lyrics.
 
-Unknown JSON keys must be ignored by readers. Known profile/OSR identity fields must not contradict the fixed header. Readers may ignore diagnostic-only keys, but must honor a recognized interpolator filter descriptor when decoding. Keep metadata at or below 1 MiB. Large artwork is not part of the legacy v1 binary payload; do not introduce a new binary metadata block or silently exceed the metadata limit.
+Unknown JSON keys must be ignored by readers. Known profile/OSR identity fields must not contradict the fixed header. Readers may ignore diagnostic-only keys, but must honor a recognized interpolator filter descriptor and validate recognized pre/post-roll guard fields when decoding. Keep metadata at or below 1 MiB. Large artwork is not part of the legacy v1 binary payload; do not introduce a new binary metadata block or silently exceed the metadata limit.
 
 ## 5. Ternary payload packing
 
