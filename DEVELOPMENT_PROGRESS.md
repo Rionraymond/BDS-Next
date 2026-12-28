@@ -50,7 +50,7 @@
 2. Complete independent quality measurements: passband gain/ripple, true peak/headroom, silence/DC, stereo balance/crosstalk, longer broadband and ultrasonic-noise rejection.
 3. Complete Python/Rust golden-vector parity across all supported sample rates, source cutoffs, startup, flush, and BDS1 payload fixtures.
 4. Optimize the Rust DSP path only after selecting a defensible quality baseline. Benchmark at 44.1 kHz through 1.536 MHz and define realistic offline/real-time targets.
-5. Test the File System Access API streaming path on supported browsers, add bounded OPFS fallback where useful, and verify cancellation/error cleanup while preserving the existing 44-byte BDS1 header and contiguous payload.
+5. Validate the File System Access API and OPFS streaming paths in supported browsers; verify cancellation/error cleanup and long-file behavior while preserving the existing 44-byte BDS1 header and contiguous payload.
 6. Add browser DSD/DSF input only after a bounded-memory, delay-compensated conversion path and precision/quantization policy are validated. FLAC support also remains open.
 7. Verify BDS1 interoperability with independent readers/writers and complete objective plus listening validation.
 
@@ -58,6 +58,6 @@
 
 - No encoder profile is production-approved.
 - Experimental DSD/DSF conversion is implemented but not fully qualified or integrated into the browser encoder.
-- The browser WAV encoder has a streaming file-output path and a 256 MiB memory fallback; it remains experimental and needs cross-browser and long-file testing.
+- The browser WAV encoder streams to a selected file or temporary OPFS file; a 256 MiB Blob-memory fallback remains for browsers without either API. Cross-browser and long-file testing is still required.
 - Python reference performance is not real-time. Rust throughput must be judged from the current benchmark matrix.
 - Successful compilation, container parsing, and CRC validation do not prove audio transparency or bit-perfect playback.
