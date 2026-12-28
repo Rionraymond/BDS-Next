@@ -297,3 +297,12 @@ After each completed roadmap step, update this file with date, commit, implement
 - The first full 40-case CI run used 1,024 analysis frames and 512 warmup frames. Because each reconstructed output sample requires a long FIR convolution, this made the CI measurement step unnecessarily expensive.
 - Kept the 40-case coverage but changed the CI smoke command to 256 analysis frames and 256 warmup frames. The standalone runner retains its 1,024/512 defaults for deeper manual measurements.
 - The shorter CI record remains power-of-two and coherent; it reduces frequency resolution but still exercises all five relative frequency positions, four amplitudes, and both profiles. Validation of the compact CI configuration is pending.
+
+
+### Reconstruction finite-stream tail handling (2026-12-28)
+- Added `TernaryReconstructor.flush()`, which appends exactly FIR-length-minus-one neutral symbols and emits the remaining decimated convolution tail.
+- Flush is idempotent; processing after flush is rejected until reset. The synthetic neutral symbols are included in the high-rate processed-symbol counter.
+- Added regression coverage for tail length, final numerical zero, idempotence, post-flush rejection, and reset behavior.
+- Scope is deliberately limited to the reconstruction stage. A coordinated end-to-end flush must still drain interpolation history, modulator state, and reconstruction history in the correct order; fractional-delay alignment is also not implemented.
+- CI validation pending for this commit.
+- Next: verify fractional-delay alignment and then add reconstruction alias/transient tests before treating any measured response as a quality gate.
