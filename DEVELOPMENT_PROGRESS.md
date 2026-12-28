@@ -188,3 +188,11 @@ After each completed roadmap step, update this file with date, commit, implement
 ### Full-chain latency audit (2026-12-28)
 - Corrected the reconstruction timing field: the selected decimation phase does not remove the FIR's delay. The component now exposes its group delay in source-rate samples instead of mislabeling it as a residual fractional delay.
 - The end-to-end reference now exposes combined interpolation plus reconstruction FIR latency in source-rate samples. The delay is not yet compensated, and the FIR tail is not flushed; the chain is a stateful measurement reference, not yet a delay-aligned offline renderer.
+
+
+### Full-chain CI validation and chunk-accounting correction (2026-12-28)
+- The first end-to-end test run exposed a real streaming-accounting defect: the orchestrator compared a chunk's reconstructed frame count against the encoder's cumulative frame counter. It now measures the current input chunk explicitly, validates equal stereo input lengths, and maintains a separate cumulative counter.
+- GitHub Actions run #115 (`52283630924`, commit `959670812369bc61e70363610e7c4c374fd9e028`) passed formatting, Rust tests, Clippy, and the full Python DSP test suite, including end-to-end chunk continuity.
+- Added explicit group-delay reporting for the reconstruction stage and combined interpolation/reconstruction FIR latency in source-rate samples. This is reported latency only; delay compensation and FIR-tail flushing remain unimplemented.
+- GitHub Actions run #119 (`52283727235`, commit `303c83add695601717b6d870de24c29959cddc96`) passed formatting, Rust tests, Clippy, and the full Python DSP test suite after the latency changes.
+- The full stereo reference chain is now validated for software orchestration, state continuity, reset behavior, output frame count, and finite output. It is still not validated for end-to-end fidelity, alias rejection, THD+N, SNR, in-band noise, or real-time operation.
