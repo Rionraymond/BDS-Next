@@ -31,9 +31,29 @@ def measure_chirp(profile,rate,frames=512,config_override=None):
         "overload_count_right":result.encoded.right.modulator.overload_count,
         "interpolation_drain_frames":tail.interpolation_drain_frames,
         "reconstruction_tail_frames":tail.reconstruction_tail_frames}
+def run_matrix():
+    cases = [
+        {
+            "impulse": measure_impulse(profile, rate),
+            "chirp": measure_chirp(profile, rate, config_override=candidate),
+        }
+        for profile, rate, candidate in (
+            ("BDS4", 44_100, None),
+            ("BDS8", 48_000, None),
+            ("BDS8", 48_000, BDS8_EF2_LEAK_099),
+        )
+    ]
+    return {
+        "status": "experimental_transient_diagnostics",
+        "warning": "Not standardized transient/audio-quality certification.",
+        "case_count": len(cases),
+        "cases": cases,
+    }
+
+
 def main():
-    cases=[{"impulse":measure_impulse(p,r),"chirp":measure_chirp(p,r,candidate)}
-           for p,r,candidate in (("BDS4",44100,None),("BDS8",48000,None),
-                                 ("BDS8",48000,BDS8_EF2_LEAK_099))]
-    print(json.dumps({"status":"experimental_transient_diagnostics","warning":"Not standardized transient/audio-quality certification.","cases":cases},indent=2))
-if __name__=="__main__": main()
+    print(json.dumps(run_matrix(), indent=2, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()

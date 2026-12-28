@@ -1,7 +1,7 @@
 """Combined regression coverage for the six-stage experimental validation campaign."""
 import unittest
 from end_to_end_reference import StereoEndToEndReference
-from measure_transient_response import chirp,measure_impulse,measure_chirp
+from measure_transient_response import chirp,measure_impulse,measure_chirp,run_matrix
 from measure_long_run_stability import run_profile
 from benchmark_reference import run_benchmark,synthetic_program
 from source_compatibility import dsd_to_pcm_rate,required_profile,validate_pcm_precision,validate_profile_rate
@@ -14,6 +14,16 @@ class ValidationCampaignTests(unittest.TestCase):
             a=measure_impulse(p,r); self.assertTrue(a["all_finite"]); self.assertGreater(a["tail_samples"],0); self.assertGreater(a["peak"],0)
             b=measure_chirp(p,r,256,candidate); self.assertTrue(b["all_finite"]); self.assertEqual(b["left_output_frames_including_tail"],b["right_output_frames_including_tail"])
             self.assertEqual(b["overload_count_left"],0); self.assertEqual(b["overload_count_right"],0)
+    def test_transient_cli_matrix_runs_each_candidate(self):
+        result = run_matrix()
+        self.assertEqual(result["case_count"], 3)
+        candidates = [case["chirp"]["candidate"] for case in result["cases"]]
+        self.assertEqual(candidates, ["profile-default", "profile-default", "BDS8-EF2-B-I1-L0.990"])
+        for case in result["cases"]:
+            self.assertTrue(case["chirp"]["all_finite"])
+            self.assertEqual(case["chirp"]["overload_count_left"], 0)
+            self.assertEqual(case["chirp"]["overload_count_right"], 0)
+
     def test_coordinated_flush_matches_explicit_zero_extension(self):
         x=chirp(96,48000,.08); y=tuple(.7*v for v in x)
         a=StereoEndToEndReference("BDS8",48000); first=a.process(x,y); tail=a.flush()
