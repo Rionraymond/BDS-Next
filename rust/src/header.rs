@@ -39,7 +39,9 @@ pub struct Header {
 impl Header {
     pub fn osr(&self) -> u64 { self.profile.osr() }
 
-    pub(crate) fn parse(data: &[u8]) -> Result<Self, Error> {
+    pub(crate) fn parse(data: &[u8]) -> Result<Self, Error> { Self::parse_with_file_size(data, data.len() as u64) }
+
+    pub(crate) fn parse_with_file_size(data: &[u8], actual_file_size: u64) -> Result<Self, Error> {
         if data.len() < HEADER_SIZE { return Err(Error::Truncated("BDSN file header")); }
         let h = &data[..HEADER_SIZE];
         if &h[0..4] != b"BDSN" { return Err(Error::Invalid("BDSN magic")); }
@@ -77,7 +79,7 @@ impl Header {
         if data_offset != expected_data_offset || metadata_bytes % 8 != 0 {
             return Err(Error::Invalid("metadata/data offset alignment"));
         }
-        if file_size != data.len() as u64 { return Err(Error::Invalid("file_size")); }
+        if file_size != actual_file_size { return Err(Error::Invalid("file_size")); }
         if file_size < data_offset { return Err(Error::Invalid("file shorter than header and metadata")); }
         if (flags & 1 != 0) != (index_offset != 0) { return Err(Error::Invalid("index flag/offset mismatch")); }
         if index_offset != 0 && (index_offset < data_offset || index_offset >= file_size) {
