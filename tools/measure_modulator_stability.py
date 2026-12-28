@@ -43,33 +43,35 @@ def _spectrum_metrics(symbols: tuple[int, ...]) -> dict:
     }
 
 
-def run_profile(config) -> dict:
+def run_profile(config, record_symbols: int = RECORD) -> dict:
+    if record_symbols < 256 or record_symbols & (record_symbols - 1):
+        raise ValueError("record_symbols must be a power of two and at least 256")
     amplitude_results = []
     for amplitude in AMPLITUDES:
         samples = tuple(amplitude * math.sin(
-            2.0 * math.pi * TONE_BIN * n / RECORD) for n in range(RECORD))
+            2.0 * math.pi * TONE_BIN * n / RECORD) for n in range(record_symbols))
         modulator = TernaryModulator(config)
         result = modulator.process(samples)
         amplitude_results.append({
             "input_peak": amplitude,
-            "input_frequency_cycles_per_symbol": TONE_BIN / RECORD,
+            "input_frequency_cycles_per_symbol": TONE_BIN / record_symbols,
             "symbol_mean": result.symbol_mean,
             "symbol_mean_error": result.symbol_mean,
             "peak_state_1": result.peak_state_1,
             "peak_state_2": result.peak_state_2,
             "overload_count": result.overload_count,
             "clipped_input_count": result.clipped_input_count,
-            "symbol_minus_fraction": result.symbol_minus / RECORD,
-            "symbol_zero_fraction": result.symbol_zero / RECORD,
-            "symbol_plus_fraction": result.symbol_plus / RECORD,
+            "symbol_minus_fraction": result.symbol_minus / record_symbols,
+            "symbol_zero_fraction": result.symbol_zero / record_symbols,
+            "symbol_plus_fraction": result.symbol_plus / record_symbols,
             **_spectrum_metrics(result.symbols),
         })
 
     idle_results = []
     for level in IDLE_LEVELS:
         modulator = TernaryModulator(config)
-        result = modulator.process((level,) * RECORD)
-        tail = result.symbols[-8192:]
+        result = modulator.process((level,) * record_symbols)
+        tail = result.symbols[-min(8192, record_symbols):]
         idle_results.append({
             "input_dc": level,
             "symbol_mean": result.symbol_mean,
@@ -84,7 +86,7 @@ def run_profile(config) -> dict:
     return {
         "profile": config.name,
         "osr": config.osr,
-        "record_symbols": RECORD,
+        "record_symbols": record_symbols,
         "amplitude_sweep": amplitude_results,
         "idle_dc_sweep": idle_results,
     }
