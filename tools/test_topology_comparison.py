@@ -25,9 +25,10 @@ class TopologyComparisonTests(unittest.TestCase):
         self.assertEqual(r.right.modulator.symbol_zero,8*32)
     def test_reconstructed_topology_matrix_geometry_and_finite_results(self):
         report=run_matrix(256,32)
-        self.assertEqual(report["case_count"],48)
+        self.assertEqual(report["case_count"],96)
         for case in report["cases"]:
-            self.assertTrue(case["candidate"].endswith(("-A","-B","-X")))
+            self.assertTrue(case["candidate"].endswith(("-A", "-B", "-X")))
+            self.assertIn(case["left_phase_rad"], (0.0, 1.5707963267948966))
             for channel in ("left","right"):
                 self.assertGreaterEqual(case[channel]["fundamental_peak"],0.0)
                 self.assertTrue(case[channel]["thdn_db"]==case[channel]["thdn_db"])

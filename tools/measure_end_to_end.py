@@ -9,11 +9,14 @@ from spectral_analysis import analyze_spectrum,measure_coherent_tone,measure_coh
 
 def run_case(profile:str,rate:int,bin_number:int,amplitude:float,
              analysis_frames:int,warmup_frames:int,
-             config_override:ModulatorConfig|None=None)->dict:
+             config_override:ModulatorConfig|None=None,
+             left_phase_rad:float=0.0,right_phase_rad:float=0.37)->dict:
     total=warmup_frames+analysis_frames
     frequency=bin_number*rate/analysis_frames
-    left=tuple(amplitude*math.sin(2*math.pi*bin_number*n/analysis_frames) for n in range(total))
-    right=tuple(amplitude*math.sin(2*math.pi*bin_number*n/analysis_frames+0.37) for n in range(total))
+    if not math.isfinite(left_phase_rad) or not math.isfinite(right_phase_rad):
+        raise ValueError("channel phases must be finite")
+    left=tuple(amplitude*math.sin(2*math.pi*bin_number*n/analysis_frames+left_phase_rad) for n in range(total))
+    right=tuple(amplitude*math.sin(2*math.pi*bin_number*n/analysis_frames+right_phase_rad) for n in range(total))
     pipeline=StereoEndToEndReference(profile,rate,config_override=config_override)
     result=pipeline.process(left,right)
     left_out=result.left_pcm[warmup_frames:]; right_out=result.right_pcm[warmup_frames:]
@@ -35,6 +38,7 @@ def run_case(profile:str,rate:int,bin_number:int,amplitude:float,
             "sample_rate_hz":rate,"tone_bin":bin_number,"tone_frequency_hz":frequency,
             "source_passband_cutoff_hz":cutoff_hz,"input_peak":amplitude,
             "analysis_frames":analysis_frames,"warmup_frames":warmup_frames,
+            "left_phase_rad":left_phase_rad,"right_phase_rad":right_phase_rad,
             "interpolation_delay_input_samples":pipeline.interpolation_delay_input_samples,
             "reconstruction_delay_input_samples":pipeline.reconstruction_delay_input_samples,
             "reported_fir_latency_input_samples":pipeline.filter_delay_input_samples,
