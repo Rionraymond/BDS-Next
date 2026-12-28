@@ -20,6 +20,7 @@ pub enum DspError {
     InvalidAttenuation,
     InvalidFirEdges,
     NonFiniteInput,
+    PcmOutOfRange,
     InvalidTernaryInput,
     Modulator(ModulatorError),
     StateOverflow,
@@ -37,6 +38,7 @@ impl std::fmt::Display for DspError {
             Self::InvalidAttenuation => write!(f, "FIR attenuation target must be in [21, 140] dB"),
             Self::InvalidFirEdges => write!(f, "FIR normalized edges must satisfy 0 < passband < stopband < 2"),
             Self::NonFiniteInput => write!(f, "PCM input contains a non-finite sample"),
+            Self::PcmOutOfRange => write!(f, "normalized PCM input must be within [-1, 1]"),
             Self::InvalidTernaryInput => write!(f, "reconstruction input must contain only -1, 0, +1"),
             Self::Modulator(e) => write!(f, "modulator error: {e}"),
             Self::StateOverflow => write!(f, "DSP sample/frame counter overflow"),
@@ -385,6 +387,12 @@ impl StereoDsp {
     pub fn process(&mut self, left: &[f64], right: &[f64]) -> Result<StereoBlock, DspError> {
         if self.flushed { return Err(DspError::ProcessAfterFlush); }
         if left.len() != right.len() { return Err(DspError::StereoLengthMismatch); }
+        if left.iter().chain(right).any(|sample| !sample.is_finite()) {
+            return Err(DspError::NonFiniteInput);
+        }
+        if left.iter().chain(right).any(|sample| sample.abs() > 1.0) {
+            return Err(DspError::PcmOutOfRange);
+        }
         self.input_frames_processed.checked_add(left.len() as u64).ok_or(DspError::StateOverflow)?;
         let left_symbols = self.left_encoder.process(left)?;
         let right_symbols = self.right_encoder.process(right)?;

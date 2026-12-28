@@ -34,7 +34,7 @@ impl std::fmt::Display for ModulatorError {
             Self::UnsupportedOsr => write!(f, "OSR must be 32 or 64"),
             Self::NonFiniteConfiguration => write!(f, "modulator coefficients must be finite"),
             Self::InvalidStateLimit => write!(f, "state limit must be finite and positive"),
-            Self::InvalidInput => write!(f, "input must be finite and normalized to [-1, 1]"),
+            Self::InvalidInput => write!(f, "input must be finite and within the transient-safe range [-2, 2]"),
             Self::PackerFinished => write!(f, "ternary packer has already been finalized"),
             Self::CounterOverflow => write!(f, "ternary symbol counter overflow"),
         }
@@ -92,7 +92,7 @@ impl TernaryModulator {
     pub fn process(&mut self, input: &[f64]) -> Result<Vec<i8>, ModulatorError> {
         // Validate the whole block before changing state: a rejected block must
         // not leave a partially advanced modulator context.
-        if input.iter().any(|x| !x.is_finite() || x.abs() > 1.0) {
+        if input.iter().any(|x| !x.is_finite() || x.abs() > 2.0) {
             return Err(ModulatorError::InvalidInput);
         }
         let mut output = Vec::with_capacity(input.len());
@@ -254,7 +254,7 @@ mod tests {
         assert_eq!(pack_symbols(&[2]), Err(ModulatorError::InvalidInput));
         let mut modulator = TernaryModulator::new(BDS8_EF2_REFERENCE).unwrap();
         assert_eq!(modulator.process(&[f64::NAN]), Err(ModulatorError::InvalidInput));
-        assert_eq!(modulator.process(&[1.01]), Err(ModulatorError::InvalidInput));
+        assert_eq!(modulator.process(&[2.01]), Err(ModulatorError::InvalidInput));
     }
 
     #[test]
@@ -295,6 +295,15 @@ mod tests {
         assert_eq!(packer.pending_symbols(), 2);
         let rest = packer.push(&[1, -1, 0]).unwrap();
         assert_eq!(rest, vec![46]);
+    }
+
+    #[test]
+    fn modulator_accepts_finite_interpolator_overshoot() {
+        let mut modulator = TernaryModulator::new(BDS4_EF2_REFERENCE).unwrap();
+        let output = modulator.process(&[1.05, -1.05, 0.1]).unwrap();
+        assert_eq!(output.len(), 3);
+        assert_eq!(modulator.stats().clipped_input_count, 2);
+        assert_eq!(modulator.stats().symbols_processed, 3);
     }
 
     #[test]
