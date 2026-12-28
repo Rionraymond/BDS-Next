@@ -209,23 +209,44 @@ fn streaming_reader_allows_retry_after_undersized_buffer() {
 
 
 #[test]
-fn parser_rejects_corrupted_seek_index_entries() {
+fn bds8_accepts_pcm_below_96khz_while_bds4_is_rate_limited() {
+    let mut bds8 = minimal_valid_bdsn();
+    bds8[16] = 8;
+    let mut header = bds8[..160].to_vec();
+    header[104..108].fill(0);
+    put_u32(&mut bds8, 104, crc32(&header));
+    assert!(parse_container(&bds8).is_ok());
+
+    let mut invalid_bds4 = minimal_valid_bdsn();
+    put_u64(&mut invalid_bds4, 36, 32_000);
+    let mut header = invalid_bds4[..160].to_vec();
+    header[104..108].fill(0);
+    put_u32(&mut invalid_bds4, 104, crc32(&header));
+    assert!(parse_container(&invalid_bds4).is_err());
+}
+
+#[test]
+fn parser_ignores_corrupted_seek_index_entries_but_keeps_audio_readable() {
     let payload = vec![121u8; 13];
     let mut writer = BdsnWriter::new(Cursor::new(Vec::new()), writer_config(true), &writer_metadata()).unwrap();
     writer.write_chunk(1, &payload).unwrap();
     let mut output = writer.finalize().unwrap().into_inner();
     let index_offset = u64::from_le_bytes(output[68..76].try_into().unwrap()) as usize;
     output[index_offset + 32] ^= 1;
-    assert!(parse_container(&output).is_err());
+    let parsed = parse_container(&output).expect("audio remains sequentially readable");
+    assert!(parsed.seek_index.is_none());
+    assert_eq!(parsed.chunks.len(), 1);
 }
 
 #[test]
-fn parser_rejects_corrupted_seek_index_header_crc() {
+fn parser_ignores_corrupted_seek_index_header_crc_but_keeps_audio_readable() {
     let payload = vec![121u8; 13];
     let mut writer = BdsnWriter::new(Cursor::new(Vec::new()), writer_config(true), &writer_metadata()).unwrap();
     writer.write_chunk(1, &payload).unwrap();
     let mut output = writer.finalize().unwrap().into_inner();
     let index_offset = u64::from_le_bytes(output[68..76].try_into().unwrap()) as usize;
     output[index_offset + 28] ^= 1;
-    assert!(parse_container(&output).is_err());
+    let parsed = parse_container(&output).expect("audio remains sequentially readable");
+    assert!(parsed.seek_index.is_none());
+    assert_eq!(parsed.chunks.len(), 1);
 }
