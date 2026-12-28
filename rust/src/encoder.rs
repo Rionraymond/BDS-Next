@@ -57,7 +57,7 @@ fn prepare_metadata(profile: Profile, mut metadata: Value) -> Result<Value, Enco
 }
 
 pub struct BdsEncoder {
-    dsp: StereoEncoder,
+    dsp: StereoDsp,
     packer: TernaryPacker,
     writer: Option<BdsWriter<Cursor<Vec<u8>>>>,
     declared_frames: u64,
@@ -77,7 +77,7 @@ impl BdsEncoder {
         }
         metadata = prepare_metadata(profile, metadata)?;
         // Validate the selected DSP profile/rate before opening the output writer.
-        let dsp = StereoEncoder::new(profile, sample_rate, None, None)?;
+        let dsp = StereoDsp::new(profile, sample_rate, None, None)?;
         let writer = BdsWriter::new(
             Cursor::new(Vec::new()),
             WriterConfig {
