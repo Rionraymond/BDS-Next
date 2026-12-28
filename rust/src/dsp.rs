@@ -563,10 +563,10 @@ mod tests {
         let mut control = StereoDsp::new(Profile::Bds4, 44_100, None, None).unwrap();
         tested.process(&[0.1], &[0.2]).unwrap();
         control.process(&[0.1], &[0.2]).unwrap();
-        assert_eq!(
+        assert!(matches!(
             tested.process(&[0.3, f64::NAN], &[0.4, 0.5]),
             Err(DspError::NonFiniteInput),
-        );
+        ));
         let actual = tested.process(&[0.25], &[-0.15]).unwrap();
         let expected = control.process(&[0.25], &[-0.15]).unwrap();
         assert_eq!(actual.interleaved_symbols, expected.interleaved_symbols);
