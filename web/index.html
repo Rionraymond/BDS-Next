@@ -17,7 +17,7 @@
       <section class="panel">
         <label for="file">Input audio</label>
         <input id="file" type="file" accept=".wav,audio/wav,.dsf,audio/x-dsf,.bds,application/octet-stream" />
-        <p class="hint">Supported: stereo PCM WAV (16/24-bit), stereo DSF (DSD64/128/256/512), and BDS1 v1 .bds. DSF is converted to PCM with the rational 10/147 path, then encoded as BDS8. BDS1 can be decoded to integer PCM WAV at its stored bit depth; the decoder is experimental and applies no dither. FLAC is not supported. Chrome/Edge can save directly to a chosen file; other modern browsers can use temporary OPFS storage. A 256 MiB memory fallback is used only when neither file API is available.</p>
+        <p class="hint">Supported: stereo PCM WAV (16/24-bit), stereo DSF (DSD64/128/256/512), and BDS1 v1 .bds. DSF is converted to PCM with the rational 10/147 path, then encoded as BDS8. BDS1 can be decoded to integer PCM WAV at its stored bit depth with deterministic TPDF dither; the decoder is experimental. FLAC is not supported. Chrome/Edge can save directly to a chosen file; other modern browsers can use temporary OPFS storage. A 256 MiB memory fallback is used only when neither file API is available.</p>
 
         <label for="profile">Encoder profile</label>
         <select id="profile">
