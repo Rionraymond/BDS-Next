@@ -33,6 +33,6 @@ The deterministic estimator in `tools/fir_cost.py` reports the arithmetic implie
 | BDS4 / OSR32 | 3,211 | 25.09 KiB | 100 input samples | 0.3083 GMAC/s | 1.0449 ms |
 | BDS8 / OSR64 | 6,421 | 50.16 KiB | 100 input samples | 0.6164 GMAC/s | 1.0449 ms |
 
-BDS8 DSD-derived extreme-rate costs are substantial: at 1.536 MHz PCM, the current candidate implies about **19.725 GMAC/s stereo** and 0.0163 ms linear-phase group delay. At 768 kHz it implies about 9.863 GMAC/s stereo. These are arithmetic estimates, not measured CPU throughput; they exclude modulator, packing, memory traffic, decoder, and browser overhead. They indicate that high-rate real-time encoding cannot be assumed.
+BDS8 DSD-derived extreme-rate costs are substantial: at 1.536 MHz PCM, the current candidate implies about **19.725 GMAC/s stereo** and 0.0327 ms linear-phase group delay. At 768 kHz it implies about 9.863 GMAC/s stereo and 0.0653 ms linear-phase group delay. These are arithmetic estimates, not measured CPU throughput; they exclude modulator, packing, memory traffic, decoder, and browser overhead. They indicate that high-rate real-time encoding cannot be assumed.
 
 Run `python3 tools/fir_cost.py` to print the supported-rate estimate matrix. Coefficient memory assumes f64 storage; an optimized implementation may store other precisions only after numerical equivalence and spectral validation. The cost estimator does not make the current filter production-approved.
