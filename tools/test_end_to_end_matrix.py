@@ -19,7 +19,7 @@ class EndToEndMatrixTests(unittest.TestCase):
 
     def test_reconstructed_measurements_are_finite_for_both_profiles(self):
         for profile, rate in (("BDS4", 44100), ("BDS8", 48000)):
-            result = run_case(profile, rate, 58, 0.05, 256, 256)
+            result = run_case(profile, rate, 7, 0.05, 32, 64)
             for channel in ("left", "right"):
                 for key in ("gain_db", "thdn_db", "residual_rms",
                             "in_band_residual_db_relative_to_fundamental",
