@@ -6,6 +6,7 @@
 pub mod modulator;
 pub mod dsp;
 pub mod encoder;
+pub mod dsd;
 #[cfg(target_arch = "wasm32")]
 pub mod wasm_api;
 
