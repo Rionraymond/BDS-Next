@@ -665,7 +665,7 @@ mod tests {
             .all(|(a, b)| (a - b).abs() < 1e-14));
         assert!(filter.response_magnitude(0.0) > 0.999999);
         assert!(filter.response_magnitude(76_800.0) > 0.999);
-        assert!(filter.response_magnitude(96_000.0) < 0.001);
+        assert!(filter.response_magnitude(96_000.0) < 1e-4);
     }
 
     #[test]
@@ -678,7 +678,7 @@ mod tests {
             assert_eq!(filter.taps.len(), 7373);
             assert!((filter.taps.iter().sum::<f64>() - 10.0).abs() < 1e-10);
             assert!(filter.response_magnitude(pcm_rate as f64 * 0.40) > 0.999);
-            assert!(filter.response_magnitude(pcm_rate as f64 * 0.50) < 0.001);
+            assert!(filter.response_magnitude(pcm_rate as f64 * 0.50) < 1e-4);
         }
     }
 
