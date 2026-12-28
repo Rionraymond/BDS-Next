@@ -343,6 +343,7 @@ pub struct BdsStreamDecoder<R: Read + Seek> {
     symbol_buffer: Vec<i8>,
     frame_symbols: usize,
     delay_remaining: usize,
+    post_roll: Option<PreRollChannels>,
     frames_emitted: u64,
     finished: bool,
 }
@@ -353,7 +354,7 @@ impl<R: Read + Seek> BdsStreamDecoder<R> {
         let metadata = reader.metadata.clone();
         let osr = header.osr as usize;
         let design = decoder_filter_design(osr, header.sample_rate, &metadata)?;
-        let (left_reconstructor, right_reconstructor, delay_remaining) =
+        let (left_reconstructor, right_reconstructor, delay_remaining, post_roll) =
             make_reconstructors(&design, &metadata, osr)?;
         let unpacker = TernaryUnpacker::new(header.symbol_count())?;
         Ok(Self {
