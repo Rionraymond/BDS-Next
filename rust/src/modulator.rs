@@ -24,6 +24,7 @@ pub enum ModulatorError {
     UnsupportedOsr,
     NonFiniteConfiguration,
     InvalidStateLimit,
+    InvalidAdaptiveLeak,
     InvalidInput,
     PackerFinished,
     UnpackerFinished,
@@ -39,6 +40,7 @@ impl std::fmt::Display for ModulatorError {
             Self::UnsupportedOsr => write!(f, "OSR must be 32 or 64"),
             Self::NonFiniteConfiguration => write!(f, "modulator coefficients must be finite"),
             Self::InvalidStateLimit => write!(f, "state limit must be finite and positive"),
+            Self::InvalidAdaptiveLeak => write!(f, "adaptive leak poles and level thresholds are invalid"),
             Self::InvalidInput => write!(f, "input must be finite and within the transient-safe range [-2, 2]"),
             Self::PackerFinished => write!(f, "ternary packer has already been finalized"),
             Self::UnpackerFinished => write!(f, "ternary unpacker has already been finalized"),
@@ -105,7 +107,7 @@ impl TernaryModulator {
                 || !low_level.is_finite() || !high_level.is_finite()
                 || !(0.0 < high_pole && high_pole <= low_pole && low_pole < 1.0)
                 || !(0.0 <= low_level && low_level < high_level) {
-                return Err(ModulatorError::NonFiniteConfiguration);
+                return Err(ModulatorError::InvalidAdaptiveLeak);
             }
         }
         Ok(Self {
