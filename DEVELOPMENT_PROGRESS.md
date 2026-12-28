@@ -133,3 +133,13 @@
 6. The release package is a static browser site; it still needs deployment/host verification and a documented browser compatibility matrix.
 
 **Release decision:** automated CI is green and a runnable browser build exists, but BDS-Next remains experimental. Do not label the codec lossless, transparent, bit-perfect, or production-ready.
+
+## Experimental DSP improvement — Rust adaptive BDS8 research path
+
+Branch: `research/bds8-adaptive-leak-rust`
+
+- Added an opt-in `TernaryModulator::new_with_adaptive_leak` research constructor.
+- It ports the previously screened smoothstep transition: the low-level pole is 0.990, returning smoothly to the baseline 0.875 between absolute modulator-input levels 0.01 and 0.10.
+- The existing `TernaryModulator::new` and all production encoder defaults remain unchanged. The adaptive candidate is not promoted.
+- Added tests for both exact transition endpoints, arbitrary chunk invariance, state/statistics parity, and invalid parameter rejection.
+- Awaiting branch CI before considering this port validated. Even if it passes, this primitive still requires integration into the full stereo FIR pipeline and independent reconstructed-PCM, transient, headroom, and long-run testing.
