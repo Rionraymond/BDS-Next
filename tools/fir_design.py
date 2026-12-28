@@ -75,7 +75,7 @@ def design_interpolator(osr: int, attenuation_db: float=80.0,
     raw=[]
     for n in range(count):
         m=n-mid
-        sinc=1.0 if m==0 else math.sin(2*math.pi*((fp+fs)/2)*m)/(math.pi*m)
+        cutoff=(fp+fs)/2\n        sinc=2*cutoff if m==0 else math.sin(2*math.pi*cutoff*m)/(math.pi*m)
         r=(n-mid)/mid if mid else 0.0
         window=_i0(beta*math.sqrt(max(0.0,1-r*r)))/denom
         raw.append(sinc*window)
