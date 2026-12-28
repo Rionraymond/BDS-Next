@@ -58,7 +58,7 @@ class TernaryReconstructor:
         self.dc_gain = sum(self.taps)
         self.group_delay_high_rate_samples = (len(self.taps) - 1) / 2.0
         self.decimation_phase = int(round(self.group_delay_high_rate_samples)) % osr
-        self.residual_delay_input_samples = (
+        self.group_delay_input_samples = (
             self.group_delay_high_rate_samples - self.decimation_phase) / osr
         self._history = [0.0] * len(self.taps)
         self._write_index = 0
