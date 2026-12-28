@@ -189,4 +189,63 @@ fn put32(b:&mut[u8],o:usize,v:u32){b[o..o+4].copy_from_slice(&v.to_le_bytes());}
 fn put64(b:&mut[u8],o:usize,v:u64){b[o..o+8].copy_from_slice(&v.to_le_bytes());}
 
 #[cfg(test)]
-mod tests{use super::*;#[test]fn crc_vector(){assert_eq!(crc32(b"123456789"),0xcbf43926);}#[test]fn radix3_packing(){assert_eq!(pack_five_symbols(&[-1,0,1,-1,0]),Some(46));assert_eq!(pack_five_symbols(&[0,0,0,0,0]),Some(121));assert_eq!(pack_five_symbols(&[1,1,1,1,1]),Some(242));}}
+mod tests {
+    use super::*;
+    use crate::modulator::TernaryPacker;
+    use std::io::Cursor;
+
+    #[test]
+    fn crc_vector() {
+        assert_eq!(crc32(b"123456789"), 0xcbf43926);
+    }
+
+    #[test]
+    fn radix3_packing() {
+        assert_eq!(pack_five_symbols(&[-1, 0, 1, -1, 0]), Some(46));
+        assert_eq!(pack_five_symbols(&[0, 0, 0, 0, 0]), Some(121));
+        assert_eq!(pack_five_symbols(&[1, 1, 1, 1, 1]), Some(242));
+    }
+
+    #[test]
+    fn dsp_symbols_pack_into_legacy_bds1_and_stream_back() {
+        // One stereo BDS4 frame contains 64 ternary symbols, so the final
+        // radix-3 byte has one neutral padding trit.
+        let symbols: Vec<i8> = (0..64).map(|i| match i % 3 { 0 => -1, 1 => 0, _ => 1 }).collect();
+        let mut packer = TernaryPacker::new();
+        let mut payload = Vec::new();
+        payload.extend(packer.push(&symbols[..3]).unwrap());
+        payload.extend(packer.push(&symbols[3..41]).unwrap());
+        payload.extend(packer.push(&symbols[41..]).unwrap());
+        let tail = packer.finish().unwrap();
+        assert_eq!(tail.symbol_count, 64);
+        assert_eq!(tail.padding_symbols, 1);
+        payload.extend(tail.bytes);
+
+        let metadata = serde_json::json!({"codec":"BDS","profile":"BDS4","osr":32});
+        let config = WriterConfig {
+            sample_rate: 44_100, bit_depth: 24, channels: 2,
+            profile: Profile::Bds4, frame_count: 1,
+        };
+        let mut writer = BdsWriter::new(Cursor::new(Vec::new()), config, &metadata).unwrap();
+        for chunk in payload.chunks(4) { writer.write_payload(chunk).unwrap(); }
+        let cursor = writer.finalize().unwrap();
+        let bytes = cursor.into_inner();
+        let parsed = parse_bds(&bytes).unwrap();
+        assert_eq!(parsed.header.sample_rate, 44_100);
+        assert_eq!(parsed.header.bit_depth, 24);
+        assert_eq!(parsed.header.osr, 32);
+        assert_eq!(parsed.header.frame_count, 1);
+        assert_eq!(parsed.payload, payload.as_slice());
+
+        let mut reader = BdsStreamReader::new(Cursor::new(bytes)).unwrap();
+        let mut streamed = Vec::new();
+        let mut buffer = [0u8; 7];
+        loop {
+            let count = reader.read_payload_chunk(&mut buffer).unwrap();
+            if count == 0 { break; }
+            streamed.extend_from_slice(&buffer[..count]);
+        }
+        reader.finish().unwrap();
+        assert_eq!(streamed, payload);
+    }
+}
