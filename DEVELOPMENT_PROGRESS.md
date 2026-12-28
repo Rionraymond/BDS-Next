@@ -28,6 +28,7 @@
 - Streaming stereo DSF header/fmt/data reader, block deinterleaving, LSB-first bit unpacking, and final padding removal.
 - Whole-file conversion with fractional-delay compensation, nominal duration trimming, and conversion provenance metadata.
 - A deterministic DSD64/128/256/512 throughput benchmark is included in CI; it reports native-rate real-time factor and FIR-tail output geometry.
+- A source-rate-aware FIR response matrix measures passband ripple, stopband attenuation, DC gain, and symmetry from 32 kHz through 1.536 MHz.
 - Still experimental; the whole-file path buffers PCM in memory. It is not yet a qualified production import path.
 
 ### WebAssembly and browser
