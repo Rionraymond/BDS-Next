@@ -125,3 +125,10 @@ After each completed roadmap step, update this file with date, commit, implement
 - GitHub Actions run `52277196439` (run #62) passed Rust formatting/tests/Clippy and the full Python test suite, including direct 20 kHz response checks and updated resource-estimator expectations. Two earlier intermediate runs failed only because their commits contained the new FIR geometry before the subsequent test-expectation update; the consolidated run passed.
 - FIR remains exploratory and is not yet connected to the production encoder.
 
+
+### Experimental second-order ternary modulator candidates (2026-12-28)
+- Added `tools/modulator_candidate.py` with separate exploratory BDS4/OSR32 and BDS8/OSR64 parameter sets using a second-order ternary error-feedback quantizer.
+- Added diagnostics for state peaks, overload events, input samples above 0.95 FS, and ternary symbol distribution. No state clamp is applied; overload remains observable.
+- Added deterministic regression coverage for symbol alphabet, DC mean tracking, selected tones/composite/impulse stimuli, invalid inputs, and explicit full-scale overload reporting.
+- Important boundary: this candidate receives already-high-rate samples. Its current test helper uses zero-order hold only as an isolated quantizer stimulus; it is not connected to the FIR interpolator, BDSN writer, or decoder. No end-to-end fidelity or noise-shaping claim is established.
+- Candidate coefficients are exploratory and not approved. Further work must measure in-band PSD, idle tones, long-duration stability, amplitude/phase sweeps, and behavior driven by the actual profile-specific interpolators before any production port.
