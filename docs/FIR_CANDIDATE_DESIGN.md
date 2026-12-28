@@ -1,38 +1,36 @@
 # FIR Interpolator Candidate Design
 
-**Status:** exploratory coefficient generator; no filter is approved or frozen.
+**Status:** active experimental coefficient design; no profile is production-approved.
 
-## Current candidate geometry
-- OSR32 and OSR64 are designed independently.
-- Kaiser-windowed sinc low-pass prototype, odd tap count, symmetric linear phase.
-- Target attenuation defaults to 80 dB.
-- The current user-approved candidate target is passband edge 0.95 of input Nyquist and stopband edge 1.05 of input Nyquist, with at least 20 kHz retained at 44.1 kHz input. This remains a candidate target pending full system validation.
-- Coefficients are scaled to DC gain=OSR for zero-stuffing interpolation.
-- The generator reports passband ripple, stopband attenuation, DC gain, symmetry error, and linear-phase group delay.
+## Current design geometry
 
-## Important interpretation
-The edge frequencies are mapped to the high-rate output normalized frequency by dividing the input-Nyquist fraction by 2*OSR. The transition width therefore becomes narrower as OSR increases. The estimated Kaiser order can become very large; report coefficient count, memory, multiply count, and delay before considering real-time use.
+- OSR32 and OSR64 are designed independently with a Kaiser-windowed sinc low-pass prototype.
+- The default source-rate-aware design places the passband edge at the declared source cutoff (the source Nyquist limit when no explicit cutoff is supplied) and begins the stopband at 1.1× that cutoff.
+- An explicit source cutoff and transition width can be supplied; there is no universal 20 kHz ceiling.
+- The Kaiser attenuation design target defaults to 80 dB.
+- The even filter order is rounded upward to a multiple of 2 × OSR. This makes the linear-phase group delay an integer number of PCM frames, allowing the finite-file encoder to discard startup delay and append the matching FIR tail without changing BDS frame/channel/phase alignment.
+- Coefficients are scaled to DC gain = OSR for zero-stuffing interpolation.
+- The same order rule is implemented in the Python reference and Rust encoder and checked with golden-tap fixtures.
 
-## Not approved for production
-The Kaiser estimate is an initial design approximation. The sampled FFT response is a numerical candidate check, not a formal worst-case proof. Before freezing:
-1. preserve at least 20 kHz at 44.1 kHz input and agree the remaining passband/transition/stopband targets;
-2. verify dense response including edge extrema and passband ripple;
-3. measure image rejection and alias rejection in a complete polyphase implementation;
-4. compare direct and polyphase outputs against a high-precision reference;
-5. test chunk boundaries, impulse alignment, phase, DC, full-scale headroom, and all supported sample rates;
-6. profile CPU and memory for BDS4 and BDS8 separately.
+## Resource estimate
 
-The generated taps are not yet connected to the encoder and do not establish BDS fidelity.
-
-## Candidate resource estimate (default 80 dB geometry)
-
-The deterministic estimator in `tools/fir_cost.py` reports the arithmetic implied by the current candidate taps. For stereo f64 processing:
+The deterministic estimator in tools/fir_cost.py reports the arithmetic implied by the current default FIR geometry. For stereo f64 processing:
 
 | Profile | Taps | Coefficient storage | FIR history / channel | Stereo MAC/s at 48 kHz | Group delay at 48 kHz |
 |---|---:|---:|---:|---:|---:|
-| BDS4 / OSR32 | 3,211 | 25.09 KiB | 100 input samples | 0.3083 GMAC/s | 1.0449 ms |
-| BDS8 / OSR64 | 6,421 | 50.16 KiB | 100 input samples | 0.6164 GMAC/s | 1.0449 ms |
+| BDS4 / OSR32 | 3,265 | 25.51 KiB | 102 input samples | 0.3134 GMAC/s | 1.0625 ms |
+| BDS8 / OSR64 | 6,529 | 51.01 KiB | 102 input samples | 0.6268 GMAC/s | 1.0625 ms |
 
-BDS8 DSD-derived extreme-rate costs are substantial: at 1.536 MHz PCM, the current candidate implies about **19.725 GMAC/s stereo** and 0.0327 ms linear-phase group delay. At 768 kHz it implies about 9.863 GMAC/s stereo and 0.0653 ms linear-phase group delay. These are arithmetic estimates, not measured CPU throughput; they exclude modulator, packing, memory traffic, decoder, and browser overhead. They indicate that high-rate real-time encoding cannot be assumed.
+BDS8 DSD-derived extreme-rate costs remain substantial: at 1.536 MHz PCM, the current geometry implies about **20.057 GMAC/s stereo** and 0.0332 ms linear-phase group delay. At 768 kHz it implies about **10.029 GMAC/s stereo** and 0.0664 ms delay. These are arithmetic estimates, not measured CPU throughput; they exclude modulator, packing, memory traffic, decoder, and browser overhead.
 
-Run `python3 tools/fir_cost.py` to print the supported-rate estimate matrix. Coefficient memory assumes f64 storage; an optimized implementation may store other precisions only after numerical equivalence and spectral validation. The cost estimator does not make the current filter production-approved.
+## Validation still required
+
+The sampled FFT response and existing deterministic matrices are numerical candidate checks, not formal worst-case proofs. Before a production release:
+1. verify dense response including edge extrema and passband ripple across all supported PCM rates;
+2. measure image rejection and alias rejection in the complete polyphase implementation;
+3. compare direct and polyphase outputs against a high-precision reference;
+4. test impulse alignment, chunk boundaries, phase, DC, full-scale headroom, and all supported rates;
+5. profile CPU and memory for BDS4 and BDS8 separately, including DSD-derived rates;
+6. qualify reconstructed PCM fidelity and listening transparency.
+
+The FIR is connected to the experimental Rust encoder, but these estimates and passing tests do not establish transparent, lossless, or production-quality audio.

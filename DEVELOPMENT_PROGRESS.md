@@ -86,3 +86,6 @@
 - Added a WebAssembly API and smoke test for direct DSF block encoding. The independent Python BDS1 reader validates the generated DSF-derived .bds file.
 - Added strict browser-side DSF header and channel-block geometry parsing, plus a worker path that reads DSF channel blocks incrementally and writes BDS8 output through File System Access API, OPFS, or the bounded memory fallback. The browser UI now accepts stereo DSF alongside PCM WAV.
 - Updated reference validation after FIR delay alignment: FIR-cost estimates, headroom/DC matrix coverage, reconstruction-tail tolerance, and broadband waveform candidate syntax are corrected. CI is re-running the full suite and browser build for the latest commits.
+
+- The source-rate-aware interpolation FIR now uses a frame-aligned group delay (order rounded to 2 × OSR); updated resource estimates are 3,265 taps for BDS4 and 6,529 for BDS8. This increases the FIR delay slightly but preserves exact source-frame alignment in finite-file encoding.
+- The Rust DSF-to-BDS8 path now has both a generic DSF reader stream and a direct channel-block API intended for browser workers. A WebAssembly wrapper and browser DSF parser/worker path have been added; final CI validation of the combined WAV/DSF browser build and independent BDS1 checks is still running.
