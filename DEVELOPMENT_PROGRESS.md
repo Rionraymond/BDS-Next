@@ -240,3 +240,12 @@ After each completed roadmap step, update this file with date, commit, implement
 
 
 - The run #127 residual partition measured in-band residual from approximately -59.84 to -66.18 dB relative to the fundamental and above-cutoff residual from approximately -65.80 to -78.63 dB across both profiles, all test tones, and both channels. Above-cutoff figures include the reconstruction transition band and are not standalone evidence of modulator noise shaping. Results are recorded in `docs/END_TO_END_MEASUREMENT.md`.
+
+
+### Modulator amplitude and idle-tone characterization added (2026-12-28)
+- Added `tools/measure_modulator_stability.py` with deterministic 32,768-symbol amplitude sweeps for BDS4 and BDS8, plus exact-zero and near-zero DC probes.
+- The report includes symbol mean/tracking error, ternary occupancy, loop-state peaks, overload and clipped-input counters, strongest non-DC spectral component, and exact repeating-period detection over the final 8,192 symbols.
+- Added `tools/test_modulator_stability.py` regression coverage for exact-period detection, complete matrix shape, finite diagnostics, and overload reporting.
+- Added `docs/MODULATOR_STABILITY.md` to define the method and prevent raw-symbol spur metrics from being mistaken for reconstructed audio quality or standardized noise measurements.
+- Added the characterization runner to GitHub Actions after the end-to-end coherent-tone matrix. Validation is pending; do not treat the current candidate parameters as approved until CI and result interpretation are complete.
+- Next: inspect the CI report for overloads, low-level idle patterns, and amplitude-dependent spectral changes; then decide whether the existing feedback coefficients need redesign or whether a more informative PSD/intermodulation test should come first.
