@@ -106,3 +106,7 @@
 - Added a BDS preview control. It decodes the complete `.bds` file to a temporary WAV and exposes browser audio controls; this is a convenience preview, not direct streaming playback. Real-time AudioWorklet playback and sample-rate adaptation remain future work.
 
 - Added deterministic TPDF dither to browser BDS-to-WAV integer quantization. The seed derives from payload CRC, sample rate, and bit depth, so repeated decodes are reproducible while dither state remains continuous across arbitrary payload blocks. Unit tests cover block continuity, deterministic seeding, bounded silence output, and near-zero mean.
+
+- Decoder throughput benchmark (Rust release, 8,192 synthetic frames, 64 KiB payload reads): BDS4/44.1 kHz 292,846 frames/s (6.64× real time); BDS8/48 kHz 154,194 frames/s (3.21×); BDS8/192 kHz 153,349 frames/s (0.80×). The 192 kHz BDS8 path is not yet real-time on the CI runner, so direct streaming playback at that rate remains blocked on decoder optimization. These are throughput measurements only, not audio-quality certification.
+- DSD 10/147 resampler benchmark on a 1 MiB synthetic bitstream: DSD64 6.89×, DSD128 3.38×, DSD256 1.77×, DSD512 0.89× real time. DSD512 remains below real-time on the CI runner; this is a performance result, not a DSD fidelity qualification.
+- The adaptive BDS8 transition diagnostic was updated to use explicit fundamental-peak tracking validity. Its previous CI failure was a stale measurement-schema key, not a codec or decoder failure; a regression test now covers zero-fundamental cases.
