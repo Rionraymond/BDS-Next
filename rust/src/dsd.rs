@@ -664,7 +664,22 @@ mod tests {
         assert!(filter.taps.iter().zip(filter.taps.iter().rev())
             .all(|(a, b)| (a - b).abs() < 1e-14));
         assert!(filter.response_magnitude(0.0) > 0.999999);
+        assert!(filter.response_magnitude(76_800.0) > 0.999);
         assert!(filter.response_magnitude(96_000.0) < 0.001);
+    }
+
+    #[test]
+    fn dsd_filter_rate_scaling_preserves_normalized_response_for_all_profiles() {
+        for native_rate in [2_822_400, 5_644_800, 11_289_600, 22_579_200] {
+            let pcm_rate = dsd_rate_mapping(native_rate).unwrap().pcm_rate_hz;
+            let filter = DsdFir::design(
+                native_rate, pcm_rate as f64 * 0.40, pcm_rate as f64 * 0.50, 80.0,
+            ).unwrap();
+            assert_eq!(filter.taps.len(), 7373);
+            assert!((filter.taps.iter().sum::<f64>() - 10.0).abs() < 1e-10);
+            assert!(filter.response_magnitude(pcm_rate as f64 * 0.40) > 0.999);
+            assert!(filter.response_magnitude(pcm_rate as f64 * 0.50) < 0.001);
+        }
     }
 
     #[test]
