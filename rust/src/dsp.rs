@@ -265,7 +265,7 @@ impl TernaryReconstructor {
     }
     pub fn process(&mut self, symbols: &[i8]) -> Result<ReconstructionResult, DspError> {
         if self.flushed { return Err(DspError::ProcessAfterFlush); }
-        if symbols.iter().any(|v| !matches!(v, -1 | 0 | 1)) {
+        if symbols.iter().any(|v| !(-1..=1).contains(v)) {
             return Err(DspError::InvalidTernaryInput);
         }
         self.input_count.checked_add(symbols.len() as u64).ok_or(DspError::StateOverflow)?;

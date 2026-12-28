@@ -167,7 +167,7 @@ impl TernaryPacker {
     /// Consume a block atomically and emit only complete five-symbol bytes.
     pub fn push(&mut self, symbols: &[i8]) -> Result<Vec<u8>, ModulatorError> {
         if self.finished { return Err(ModulatorError::PackerFinished); }
-        if symbols.iter().any(|s| !matches!(s, -1 | 0 | 1)) {
+        if symbols.iter().any(|s| !(-1..=1).contains(s)) {
             return Err(ModulatorError::InvalidInput);
         }
         let next_count = self.symbol_count.checked_add(symbols.len() as u64)
