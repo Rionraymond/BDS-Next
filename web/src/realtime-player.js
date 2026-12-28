@@ -1,4 +1,5 @@
 import { parseBdsHeader } from "./bds.js";
+import { ScriptProcessorFallback } from "./script-processor-fallback.js";
 
 const PLAYBACK_CHUNK_BYTES = 512 * 1024;
 const PLAYBACK_MAX_IN_FLIGHT = 4;
@@ -67,10 +68,11 @@ export class BdsRealtimePlayer {
       this.supported = this.info.sampleRate >= 8_000
         && this.info.sampleRate <= MAX_STREAM_SAMPLE_RATE
         && typeof AudioContext !== "undefined"
-        && typeof AudioWorkletNode !== "undefined";
+        && ((typeof AudioWorkletNode !== "undefined")
+          || typeof AudioContext.prototype.createScriptProcessor === "function");
       this.onStatus(this.supported
         ? `Ready for direct playback · ${this.info.sampleRate.toLocaleString()} Hz · BDS${this.info.osr === 32 ? 4 : 8}`
-        : `Direct playback requires AudioWorklet and a sample rate from 8–192 kHz. Use Preview for this file.`);
+        : `Direct playback requires a browser audio queue and a sample rate from 8–192 kHz. Use Preview for this file.`);
     } catch (error) {
       this.info = null;
       this.supported = false;
@@ -109,16 +111,27 @@ export class BdsRealtimePlayer {
     const resumePromise = context.resume();
 
     try {
-      await context.audioWorklet.addModule(new URL("./bds-player.worklet.js", import.meta.url));
       await resumePromise;
-      this.node = new AudioWorkletNode(context, "bds-realtime-buffer", {
-        numberOfInputs: 0,
-        numberOfOutputs: 1,
-        outputChannelCount: [2],
-        processorOptions: { totalFrames: this.info.frameCount },
-      });
       this.gain = context.createGain();
       this.gain.gain.value = this.volume;
+      if (typeof AudioWorkletNode !== "undefined" && context.audioWorklet) {
+        try {
+          await context.audioWorklet.addModule(new URL("./bds-player.worklet.js", import.meta.url));
+          this.node = new AudioWorkletNode(context, "bds-realtime-buffer", {
+            numberOfInputs: 0,
+            numberOfOutputs: 1,
+            outputChannelCount: [2],
+            processorOptions: { totalFrames: this.info.frameCount },
+          });
+        } catch (workletError) {
+          if (typeof context.createScriptProcessor !== "function") throw workletError;
+          this.onStatus("AudioWorklet unavailable; using compatibility audio queue.");
+          this.node = new ScriptProcessorFallback(context, this.info.frameCount);
+        }
+      } else {
+        this.onStatus("Using compatibility audio queue for this browser origin.");
+        this.node = new ScriptProcessorFallback(context, this.info.frameCount);
+      }
       this.node.connect(this.gain);
       this.gain.connect(context.destination);
       this.node.port.onmessage = (event) => this._handleWorkletMessage(event.data);
