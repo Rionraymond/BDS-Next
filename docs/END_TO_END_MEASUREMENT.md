@@ -14,7 +14,7 @@ The default matrix covers:
 
 ## Reported values
 
-For each channel and tone the JSON report includes fundamental peak amplitude, gain relative to input amplitude, residual RMS, THD+N ratio in dB, DC offset, output RMS/peak, modulator overload counters, loop-state peaks, and the FIR latency currently reported by the chain.
+For each channel and tone the JSON report includes fundamental peak amplitude, gain relative to input amplitude, residual RMS, THD+N ratio in dB, DC offset, output RMS/peak, modulator overload counters, loop-state peaks, and the FIR latency currently reported by the chain. It also partitions non-DC residual energy into 20 Hz-to-source-passband and above-passband-to-Nyquist bands, excluding only the fundamental bin (and any requested guard bins). Harmonics remain included in each band's residual.
 
 The THD+N helper excludes the fundamental bin only; harmonic and all other non-DC residual energy remain in the measurement. The residual currently extends to Nyquist. It is not a standardized audio analyzer, and its number depends on the finite record and measurement bandwidth.
 
@@ -53,3 +53,8 @@ Across this limited matrix:
 - The chain reported FIR-only latency of 106.96875 source samples for BDS4 and 100.15625 samples for BDS8. This excludes any separately modeled modulator latency.
 
 **Interpretation:** fundamental amplitude tracking is encouraging in these stationary tests, but the measured residual level is not sufficient evidence for a high-resolution codec claim. The THD+N values are only prototype diagnostics, not standardized results; the measurement bandwidth extends to Nyquist, the startup discard is finite, and no independent analyzer has verified the helper. More work is required on in-band noise, idle tones, level sweeps, intermodulation, alias rejection, transients, longer settling, and delay compensation. The current modulator must remain experimental.
+
+
+## Residual-band partition
+
+The measurement helper now splits residual energy at the configured source passband cutoff. The lower band starts at 20 Hz and ends at the passband edge; the upper band starts above that edge and ends at Nyquist. This can show whether the current modulator/filter chain is pushing more residual energy above the audio passband, but it is not a pure noise-only measure: harmonic and intermodulation products remain included. The split is diagnostic and is not weighted or standardized.
