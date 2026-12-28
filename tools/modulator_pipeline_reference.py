@@ -6,6 +6,7 @@ from fir_design import design_interpolator_for_rate
 from modulator_candidate import (BDS4_CANDIDATE, BDS8_CANDIDATE,
     ModulatorConfig, ModulatorResult, TernaryModulator)
 from polyphase_reference import PolyphaseInterpolator
+from source_compatibility import validate_profile_rate
 
 @dataclass(frozen=True)
 class PipelineResult:
@@ -20,6 +21,7 @@ class ReferencePipeline:
                  transition_hz: float | None = None):
         if config.osr not in (32,64):
             raise ValueError("unsupported profile OSR")
+        validate_profile_rate(config.osr, input_sample_rate)
         self.input_sample_rate=input_sample_rate
         self.source_cutoff_hz=(input_sample_rate/2 if source_cutoff_hz is None
                                else float(source_cutoff_hz))

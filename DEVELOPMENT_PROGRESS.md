@@ -337,3 +337,13 @@ After each completed roadmap step, update this file with date, commit, implement
 - Added `docs/ALIAS_REJECTION.md` and a GitHub Actions measurement step. This is a filter-only linear-response characterization; it does not include modulator noise or establish end-to-end audible quality. No arbitrary acceptance threshold was introduced.
 - GitHub Actions run #160 (`52290620116`, commit `ef514bb8684d96dca83f77d6691f67969262e6c1`) completed successfully before this stage began. It validated the explicit BDS4/BDS8 delay-component recomposition test and the existing 84-test suite.
 - Next: inspect measured alias rejection, then add transient/impulse and chirp-response checks. Long-duration stability and coordinated finite-stream end-to-end draining/alignment remain later validation items.
+
+
+### Six-stage validation campaign implemented (2026-12-28)
+- **1 Alias rejection:** reconstruction FIR image-folding audit covers BDS4/BDS8 at five output-Nyquist positions.
+- **2 Transients:** deterministic reconstruction impulse and full-chain swept chirp diagnostics added.
+- **3 Long-run stability:** deterministic 131,072-symbol stress sequence per profile covers idle, low-level composite and DC-biased input; reports state peaks and overload/clipping.
+- **4 Streaming/latency:** coordinated `StereoEndToEndReference.flush()` drains interpolation history with zero PCM, clocks the tail through modulation/reconstruction, then drains reconstruction FIR. Added idempotence, reset, chunk-equivalence, explicit-zero-extension and tail-count tests.
+- **5 Source compatibility:** centralized BDS4 44.1–96 kHz validation, BDS8 positive-rate support, 16/24-bit precision checks, and DSD64/128/256/512 → PCM 192/384/768/1536 kHz mapping at 10/147. This is policy only; production DSD decimation remains unimplemented.
+- **6 Performance:** synthetic stereo multi-tone/silence/transient benchmark reports throughput, real-time factor and Python traced peak memory. It is not Rust/WASM performance or real-file validation.
+- Added combined regression tests and `docs/SIX_STAGE_VALIDATION.md`; all six diagnostics are included in CI. No arbitrary threshold is presented as quality certification.
