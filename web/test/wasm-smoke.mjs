@@ -63,8 +63,8 @@ for (const [start, end] of [[0, 1], [1, 127], [127, frames]]) {
 }
 const streamStats = JSON.parse(stream.stats_json());
 if (streamStats.processed_frames !== frames) throw new Error("stream frame statistics mismatch");
-const finalParts = stream.finalize();
-streamParts.push(finalParts.subarray(44));
+const streamFinalParts = stream.finalize();
+streamParts.push(streamFinalParts.subarray(44));
 const streamLength = streamParts.reduce((sum, part) => sum + part.byteLength, 0);
 const streamedBytes = new Uint8Array(streamLength);
 let streamOffset = 0;
@@ -72,7 +72,7 @@ for (const part of streamParts) {
   streamedBytes.set(part, streamOffset);
   streamOffset += part.byteLength;
 }
-streamedBytes.set(finalParts.subarray(0, 44), 0);
+streamedBytes.set(streamFinalParts.subarray(0, 44), 0);
 if (streamedBytes.byteLength !== bytes.byteLength) throw new Error("streamed BDS length mismatch");
 for (let i = 0; i < bytes.byteLength; i++) {
   if (streamedBytes[i] !== bytes[i]) throw new Error(`streamed BDS differs at byte ${i}`);
