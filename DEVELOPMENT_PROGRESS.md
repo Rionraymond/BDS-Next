@@ -249,3 +249,11 @@ After each completed roadmap step, update this file with date, commit, implement
 - Added `docs/MODULATOR_STABILITY.md` to define the method and prevent raw-symbol spur metrics from being mistaken for reconstructed audio quality or standardized noise measurements.
 - Added the characterization runner to GitHub Actions after the end-to-end coherent-tone matrix. Validation is pending; do not treat the current candidate parameters as approved until CI and result interpretation are complete.
 - Next: inspect the CI report for overloads, low-level idle patterns, and amplitude-dependent spectral changes; then decide whether the existing feedback coefficients need redesign or whether a more informative PSD/intermodulation test should come first.
+
+
+### Two-tone intermodulation amplitude sweep (2026-12-28)
+- Extended `tools/measure_modulator_intermod.py` from one fixed two-tone level to a four-point amplitude sweep (0.25×, 0.5×, 1.0×, 1.5×) for both BDS4/OSR32 and BDS8/OSR64, producing eight deterministic comparison cases.
+- Preserved the coherent two-tone frequency geometry and phase relationship so changes across the sweep isolate amplitude dependence. The maximum algebraic input peak bound is 0.48 FS; each run reports its bound, state peaks, overload/clipping counters, fundamentals, IM2/IM3 products, and worst non-fundamental in-band spur.
+- Added regression coverage for all sweep points, finite measurements, input bounds, no clipping/overload, and invalid amplitude scales. Updated `docs/MODULATOR_INTERMOD.md`.
+- Validation pending GitHub Actions. The prior single-level characterization passed in run #138 (`52286816167`); its full run measured BDS4 IM3 upper at about -84.72 dB and worst non-fundamental in-band spur at -68.39 dB relative to the larger fundamental. BDS8 measured IM3 upper at about -95.26 dB and worst in-band spur at -71.48 dB. These are raw ternary-stream bins only, not reconstructed audio IMD or codec quality.
+- Next: inspect amplitude-dependent behavior after CI, then design a frequency-position sweep and broadband PSD/alias measurements before any coefficient tuning.
