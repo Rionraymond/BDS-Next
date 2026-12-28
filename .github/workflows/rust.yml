@@ -38,3 +38,5 @@ jobs:
         run: python3 ../tools/measure_end_to_end.py --frames 1024 --warmup 512
       - name: Measure experimental modulator amplitude and idle stability
         run: python3 ../tools/measure_modulator_stability.py
+      - name: Measure experimental two-tone modulator intermodulation
+        run: python3 ../tools/measure_modulator_intermod.py
