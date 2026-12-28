@@ -283,3 +283,11 @@ After each completed roadmap step, update this file with date, commit, implement
 - The above-source-Nyquist raw-symbol band is much larger relative to small fundamentals; this is expected in a noise-shaped high-rate ternary stream and is not reconstructed-audio noise. Reconstruction behavior must be measured separately before drawing audible-quality conclusions.
 - No coefficient changes were made. The results identify low-level behavior as a key research target; they do not justify a production quality claim. The next step is a matched reconstructed-PCM frequency/level matrix with explicit FIR delay alignment and tail flushing, followed by alias and transient checks.
 - Overall project estimate remains approximately 30%: additional characterization improves confidence in the experimental research, but the production encoder, source adapters, DSD conversion, Rust/WASM integration, browser application, and release qualification remain unfinished.
+
+
+### Reconstructed-PCM frequency/level matrix added (2026-12-28)
+- After the raw-symbol PSD matrix passed in GitHub Actions run #145 (`52288474614`), added `tools/measure_end_to_end_matrix.py` to characterize the full experimental interpolation → modulation → reconstruction chain at the actual source PCM output.
+- The new 40-case matrix covers BDS4/44.1 kHz and BDS8/48 kHz, five coherent tone positions from 5% to 90% of source Nyquist, and four amplitudes from 0.001 to 0.25 FS. Each case uses a 512-frame warmup and 1,024-frame analysis window by default.
+- Reuses the existing coherent measurement functions to report gain, THD+N, residual RMS, DC, in-band and above-cutoff residual, output peak/RMS, modulator state peaks, and overload counters. Added matrix geometry and smoke tests plus `docs/END_TO_END_MATRIX.md`.
+- Added the new 40-case measurement to GitHub Actions. Validation is pending. This measures steady-state reconstructed PCM, but the reference still does not compensate fractional FIR delay or flush a finite-program tail; these limitations are explicitly reported.
+- Next: inspect the CI matrix for frequency/level weaknesses, then handle fractional-delay alignment and finite-input tail semantics before any attempt to tune modulator coefficients.
