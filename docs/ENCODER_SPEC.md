@@ -5,14 +5,14 @@
 ## 1. Profiles
 
 ### BDS4 — OSR32
-Selected for ordinary PCM with sample rates below 192,000 Hz.
+Supported only for ordinary PCM rates from 44,100 through 96,000 Hz, inclusive.
 
 ### BDS8 — OSR64
-Mandatory for:
+Supported for ordinary PCM at any non-zero sample rate, including 96,000 Hz and below. It is also mandatory for:
 - all DSD/DSF sources after conversion to PCM;
-- ordinary PCM with sample rates of 192,000 Hz or higher.
+- ordinary PCM at rates above 96,000 Hz.
 
-The profile selector must be deterministic and automatic. The selected profile must be written to container metadata and must be independently identifiable by the decoder.
+The profiles intentionally overlap from 44.1 through 96 kHz. The application must expose the profile choice in this overlap rather than silently forcing BDS4. The selected profile must be written to the container header and encoder metadata and must be independently identifiable by the decoder.
 
 ## 2. PCM handling
 
