@@ -38,7 +38,7 @@ See docs/RUST_DSP_PORT.md, docs/VALIDATION_SNAPSHOT_2026-12-28.md and DEVELOPMEN
 | DSD256 | 768 kHz | BDS8 / OSR64 |
 | DSD512 | 1.536 MHz | BDS8 / OSR64 |
 
-An experimental Rust 10/147 rational low-pass resampler is connected to a streaming stereo DSF reader/deinterleaver with LSB-first bit unpacking, fractional-delay compensation, nominal duration trimming and conversion provenance metadata. The whole-file path buffers PCM and is not production-qualified or integrated into the browser UI. See [DSD conversion status](docs/DSD_CONVERSION.md).
+An experimental Rust 10/147 rational low-pass resampler is connected to a streaming stereo DSF reader/deinterleaver with LSB-first bit unpacking, fractional-delay compensation, nominal duration trimming and conversion provenance metadata. The browser worker uses the block API and does not load the complete DSF source into WebAssembly memory. The conversion and resulting BDS8 audio remain experimental and are not production-qualified. See [DSD conversion status](docs/DSD_CONVERSION.md).
 
 ## Repository layout
 
