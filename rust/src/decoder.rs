@@ -261,9 +261,9 @@ fn make_reconstructors(
         if left_warmup.len() != delay_frames || right_warmup.len() != delay_frames {
             return Err(DecoderError::PreRollMetadataMismatch);
         }
-        // Discard the reconstruction filter's delayed output for pre-roll.
-        // Its FIR state is now primed for the first actual payload frame.
-        Ok((left, right, 0))
+        // Pre-roll supplies the missing FIR history, but the reconstruction
+        // filter still contributes its D-symbol group delay to source alignment.
+        Ok((left, right, delay_frames))
     } else {
         Ok((left, right, delay_frames))
     }
