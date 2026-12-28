@@ -10,6 +10,8 @@ class ReconstructionTests(unittest.TestCase):
             self.assertAlmostEqual(recon.source_cutoff_hz, 21600.0)
             self.assertAlmostEqual(recon.stopband_edge_hz, 24000.0)
             self.assertAlmostEqual(recon.dc_gain, 1.0, places=10)
+            self.assertLess(recon.passband_ripple_db, 0.01)
+            self.assertGreaterEqual(recon.stopband_attenuation_db, 79.5)
             self.assertGreaterEqual(recon.source_cutoff_hz, 20000.0)
 
     def test_sub_44100_rate_uses_relative_transition(self):
