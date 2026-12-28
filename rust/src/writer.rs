@@ -75,7 +75,7 @@ impl<W: Write + Seek> BdsnWriter<W> {
             .ok_or(Error::Overflow("writer frame total"))?;
         if next_frames > self.config.total_frames { return Err(Error::Invalid("writer exceeds declared total_frames")); }
 
-        let offset = self.sink.seek(SeekFrom::Current(0)).map_err(|_| Error::Io("query output position"))?;
+        let offset = self.sink.stream_position().map_err(|_| Error::Io("query output position"))?;
         let sequence = self.entries.len() as u64;
         let mut header = [0u8; 48];
         header[0..4].copy_from_slice(b"BDCH");
@@ -99,7 +99,7 @@ impl<W: Write + Seek> BdsnWriter<W> {
             return Err(Error::Invalid("writer frame/chunk totals do not match configuration"));
         }
         let index_offset = if self.config.include_index { self.write_index()? } else { 0 };
-        let file_size = self.sink.seek(SeekFrom::Current(0)).map_err(|_| Error::Io("query final output position"))?;
+        let file_size = self.sink.stream_position().map_err(|_| Error::Io("query final output position"))?;
         let mut header = [0u8; HEADER_SIZE];
         header[0..4].copy_from_slice(b"BDSN");
         put_u16(&mut header, 4, 1);
@@ -133,7 +133,7 @@ impl<W: Write + Seek> BdsnWriter<W> {
     }
 
     fn write_index(&mut self) -> Result<u64, Error> {
-        let offset = self.sink.seek(SeekFrom::Current(0)).map_err(|_| Error::Io("query index offset"))?;
+        let offset = self.sink.stream_position().map_err(|_| Error::Io("query index offset"))?;
         let entries_len = self.entries.len().checked_mul(32).ok_or(Error::Overflow("index entries length"))?;
         let mut bytes = Vec::with_capacity(entries_len);
         for entry in &self.entries {
