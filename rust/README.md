@@ -1,6 +1,6 @@
 # bdsn-core
 
-Rust implementation of the BDSN Container v1 parser and seekable writer.
+Rust implementation of the BDSN Container v1 parser, seekable writer, and sequential reader.
 
 ## Implemented
 
@@ -8,23 +8,25 @@ Rust implementation of the BDSN Container v1 parser and seekable writer.
 - Verify header and metadata CRC-32/ISO-HDLC checksums.
 - Parse bounded metadata records, UTF-8 values, basic JSON-object values, padding, duplicate singleton rules, and required v1 records.
 - Parse audio chunk headers and payloads; validate frame continuity, lengths, CRCs, ternary byte range, and neutral tail padding.
-- Validate optional BDIX index entries against parsed chunk offsets and frame positions.
+- Validate optional BDIX index entries against parsed chunk offsets and frame positions in the whole-buffer parser.
 - Expose borrowed parser payload slices.
-- Write metadata and validated audio chunks incrementally to a seekable Write + Seek sink.\n- Read finalized BDSN files sequentially through a Read + Seek source, validating each chunk into a caller-provided bounded buffer.
+- Write metadata and validated audio chunks incrementally to a seekable Write + Seek sink.
+- Read finalized BDSN files sequentially through a Read + Seek source, validating one chunk at a time into a caller-provided buffer.
 - Optionally write BDIX entries and finalize the 160-byte header and CRCs.
-- Round-trip tests exercise writer output through the parser, with and without an index.
+- Round-trip writer tests and streaming-reader tests cover valid output and truncated input.
 
 ## Not implemented yet
 
 - Non-seekable streaming sink and browser temporary-file adapter.
-- Incremental reader API; current parser accepts a complete finalized byte slice.
+- Streaming-reader validation of BDIX entry CRC and per-entry correspondence; it checks the index header, count, length, and placement, then skips the index. Indexed seeking is not exposed.
+- Disk-backed or rescan-based writer index strategy; current writer retains entries in memory with a one-million-chunk safety cap.
 - Full semantic validation of artwork and BDLR timed-lyrics substructures.
 - Full semantic checks tying every metadata ID to its prescribed value type.
 - BDS4/BDS8 encoder or decoder DSP.
 - WAV/FLAC/ALAC/DSF input adapters and DSD-to-PCM conversion.
 - WASM exports and browser integration.
 
-The writer holds a bounded in-memory index list and currently caps output at one million chunks. This is an explicit safety limit, not an unbounded streaming-index solution.
+The streaming reader retains metadata (maximum 16 MiB) and reads audio payloads into a caller-owned buffer. The caller must provide a buffer large enough for the next chunk's exact payload length (up to 16 MiB).
 
 ## Development
 
