@@ -5,8 +5,8 @@
 
 ## 1. Non-negotiable constraints
 
-- Preserve the BDSN v1 ternary mapping, frame/channel/phase ordering, and chunk boundaries.
-- Keep BDS1 behavior and decoder compatibility separate.
+- Preserve the established BDS1 v1 ternary mapping and frame/channel/phase ordering. Internal DSP chunks do not create file-level container chunks.
+- Keep BDS1 v1 is the target container and decoder compatibility baseline.
 - BDS4 and BDS8 are independent DSP configurations, not an OSR constant toggle.
 - BDS4 supports ordinary PCM from 44.1 through 96 kHz. BDS8 supports all non-zero PCM rates, including the low-rate range, and is mandatory for DSD-derived PCM and ordinary PCM above 96 kHz.
 - Ordinary PCM is not resampled by default. DSD conversion is a separate stage before encoding.
@@ -18,8 +18,8 @@
 2. **Normalization:** convert integer or float samples to a documented internal floating-point range. Handle non-finite float values deterministically. Apply explicit headroom policy; never hide clipping with silent normalization.
 3. **Interpolation:** use a profile-specific, linear-phase or otherwise justified polyphase FIR to generate OSR phases. Keep filter state across chunks. Coefficients must be generated/designed for the selected normalized passband and validated at every supported rate.
 4. **Ternary modulator:** independent per-channel state, deterministic update order, ternary quantizer {-1, 0, +1}, bounded state diagnostics, and explicit overload detection. Candidate topology is not selected until stability and spectral sweeps pass.
-5. **Packing:** pack five symbols per byte using the frozen BDSN mapping. Each chunk starts a fresh five-trit group and pads only the final group with neutral trits.
-6. **Container writer:** pass complete payload chunks to the existing BDSN writer. Keep DSP state continuous across chunk boundaries even though packing groups restart at each chunk boundary.
+5. **Packing:** pack five symbols per byte using the frozen existing BDS1 Radix-3 mapping. The final contiguous payload is packed in five-trit groups; only the final group is padded with neutral trits.
+6. **Container writer:** stream packed payload blocks incrementally to the BDS1 writer. Keep DSP state and five-trit packing continuity across internal block boundaries.
 7. **Decoder/reconstruction:** develop and validate a matching profile-specific reconstruction filter independently from the encoder. Verify amplitude, phase, passband, stopband, and latency.
 
 ## 3. Profile matrix
@@ -74,7 +74,7 @@ A profile is not validated until it has:
 - spectral and reconstruction metrics with stated test conditions;
 - chunked/contiguous equivalence;
 - deterministic golden vectors;
-- successful BDSN round-trip and decoder interoperability tests;
+- successful BDS1 .bds round-trip and decoder interoperability tests;
 - measured throughput and memory use.
 
 This document deliberately does not select coefficients or claim a target SNR. Those decisions require simulation and measurements.
