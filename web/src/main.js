@@ -44,36 +44,63 @@ fileInput.addEventListener("change", () => {
   }
 });
 
-encodeButton.addEventListener("click", () => {
+encodeButton.addEventListener("click", async () => {
   if (!selectedFile || running) return;
   clearDownload();
   progressBar.style.width = "0%";
+
+  let outputHandle = null;
+  if (typeof window.showSaveFilePicker === "function") {
+    try {
+      const base = selectedFile.name.replace(/\\.wav$/i, "") || "audio";
+      outputHandle = await window.showSaveFilePicker({
+        suggestedName: `${base}.bds`,
+        types: [{
+          description: "BDS audio",
+          accept: { "application/octet-stream": [".bds"] },
+        }],
+      });
+    } catch (error) {
+      if (error?.name === "AbortError") return;
+      setStatus("Could not open the save dialog.", error?.message || String(error));
+      return;
+    }
+  }
+
   worker = new Worker(new URL("./encoder.worker.js", import.meta.url), { type: "module" });
   setRunning(true);
-  setStatus("Starting WebAssembly encoder…");
+  setStatus(outputHandle ? "Starting streaming WebAssembly encoder…" : "Starting WebAssembly encoder…");
   worker.onmessage = (event) => {
     const message = event.data;
     if (message.type === "progress") {
       progressBar.style.width = `${message.percent.toFixed(1)}%`;
       setStatus(`Encoding… ${message.percent.toFixed(1)}%`, message.detail);
     } else if (message.type === "done") {
-      const blob = new Blob([message.bytes], { type: "application/octet-stream" });
-      outputUrl = URL.createObjectURL(blob);
-      const base = selectedFile.name.replace(/\.wav$/i, "");
-      downloadLink.href = outputUrl;
-      downloadLink.download = `${base}.bds`;
-      downloadLink.textContent = `Download ${base}.bds (${message.sizeLabel})`;
-      downloadLink.hidden = false;
-      progressBar.style.width = "100%";
       const leftOverloads = message.stats.left.overload_count;
       const rightOverloads = message.stats.right.overload_count;
       const overloadSummary = `Overload count L/R: ${leftOverloads}/${rightOverloads}`;
-      setStatus(
-        leftOverloads + rightOverloads > 0
-          ? "Encoding finished with a DSP overload warning."
-          : "Encoding complete; no DSP overload was reported.",
-        `${message.detail} · ${overloadSummary}`,
-      );
+      if (message.savedDirectly) {
+        setStatus(
+          leftOverloads + rightOverloads > 0
+            ? "Encoding saved with a DSP overload warning."
+            : "Encoding complete and saved directly to disk.",
+          `${message.fileName} · ${message.sizeLabel} · ${message.detail} · ${overloadSummary}`,
+        );
+      } else {
+        outputUrl = URL.createObjectURL(message.blob);
+        const base = selectedFile.name.replace(/\\.wav$/i, "");
+        downloadLink.href = outputUrl;
+        downloadLink.download = `${base}.bds`;
+        downloadLink.textContent = `Download ${base}.bds (${message.sizeLabel})`;
+        downloadLink.hidden = false;
+        setStatus(
+          leftOverloads + rightOverloads > 0
+            ? "Encoding finished with a DSP overload warning."
+            : "Encoding complete.",
+          `${message.detail} · ${overloadSummary}`,
+        );
+      }
+      progressBar.style.width = "100%";
       setRunning(false);
       worker.terminate();
       worker = null;
@@ -95,7 +122,12 @@ encodeButton.addEventListener("click", () => {
     worker?.terminate();
     worker = null;
   };
-  worker.postMessage({ type: "encode", file: selectedFile, requestedProfile: profileInput.value });
+  worker.postMessage({
+    type: "encode",
+    file: selectedFile,
+    requestedProfile: profileInput.value,
+    outputHandle,
+  });
 });
 
 cancelButton.addEventListener("click", () => {
