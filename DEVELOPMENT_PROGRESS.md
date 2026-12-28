@@ -32,7 +32,7 @@
 - wasm-bindgen API for bounded stereo PCM blocks and BDS1 finalization.
 - Vite browser app with a dedicated worker, progress/cancellation, stereo 16/24-bit integer PCM WAV input, and .bds download.
 - CI has built the browser bundle and passed a WASM smoke test that validates BDS1 header geometry, metadata identity, and payload CRC32.
-- Browser build currently buffers the complete output in WASM memory and enforces a 256 MiB estimated output limit. DSD/DSF and FLAC are not supported by the browser UI.
+- The browser uses a streaming BDS1 writer and writes bounded payload blocks directly to a user-selected file via the File System Access API, patching the existing 44-byte header at finalization. Browsers without that API use a 256 MiB Blob fallback. DSD/DSF and FLAC are not supported by the browser UI.
 
 ## Validation and research status
 
@@ -49,7 +49,7 @@
 2. Complete independent quality measurements: passband gain/ripple, true peak/headroom, silence/DC, stereo balance/crosstalk, longer broadband and ultrasonic-noise rejection.
 3. Complete Python/Rust golden-vector parity across all supported sample rates, source cutoffs, startup, flush, and BDS1 payload fixtures.
 4. Optimize the Rust DSP path only after selecting a defensible quality baseline. Benchmark at 44.1 kHz through 1.536 MHz and define realistic offline/real-time targets.
-5. Replace in-memory browser output with bounded OPFS/File System Access API spooling while preserving the existing 44-byte BDS1 header and contiguous payload.
+5. Test the File System Access API streaming path on supported browsers, add bounded OPFS fallback where useful, and verify cancellation/error cleanup while preserving the existing 44-byte BDS1 header and contiguous payload.
 6. Add browser DSD/DSF input only after a bounded-memory, delay-compensated conversion path and precision/quantization policy are validated. FLAC support also remains open.
 7. Verify BDS1 interoperability with independent readers/writers and complete objective plus listening validation.
 
@@ -57,6 +57,6 @@
 
 - No encoder profile is production-approved.
 - Experimental DSD/DSF conversion is implemented but not fully qualified or integrated into the browser encoder.
-- The browser WAV encoder is functional at smoke-test level, not production-qualified for long files.
+- The browser WAV encoder has a streaming file-output path and a 256 MiB memory fallback; it remains experimental and needs cross-browser and long-file testing.
 - Python reference performance is not real-time. Rust throughput must be judged from the current benchmark matrix.
 - Successful compilation, container parsing, and CRC validation do not prove audio transparency or bit-perfect playback.

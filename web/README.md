@@ -36,6 +36,6 @@ The build script runs wasm-pack against ../rust and writes generated bindings in
 
 ## Memory and quality limitations
 
-The current Rust BDS writer uses a seekable in-memory Cursor, so the complete output file is buffered in WASM memory. The UI rejects files whose estimated BDS output exceeds 256 MiB. This is a temporary safety limit, not the intended large-file architecture; a future implementation should spool to OPFS/File System Access API and patch the existing 44-byte header without changing the BDS1 format.
+The browser uses the streaming Rust BDS writer. In Chrome/Edge, the user-selected File System Access API destination receives the prefix and bounded payload blocks directly; the final 44-byte header is patched at offset zero after CRC32 finalization. The browser does not retain the complete output in WASM memory on this path. Browsers without File System Access API use a Blob fallback limited to an estimated 256 MiB. Both paths preserve the same contiguous BDS1 v1 payload.
 
 The DSP coefficients are experimental. Measured low-level THD+N/tracking is not acceptable for a high-resolution release. Successful encoding does not imply lossless, transparent, or bit-perfect output.
