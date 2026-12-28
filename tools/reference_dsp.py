@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import argparse
 import math
-import statistics
 from dataclasses import dataclass
 
 
@@ -19,17 +18,17 @@ class Case:
     samples: tuple[float, ...]
 
 
-def make_cases(count: int) -> list[Case]:
+def make_cases(count: int, rate: int) -> list[Case]:
     if count < 64:
         raise ValueError("frame count must be at least 64")
-    tone = tuple(0.25 * math.sin(2 * math.pi * 997 * n / 48000) for n in range(count))
+    tone = tuple(0.25 * math.sin(2 * math.pi * 997 * n / rate) for n in range(count))
     multitone = tuple(
-        0.12 * math.sin(2 * math.pi * 997 * n / 48000)
-        + 0.08 * math.sin(2 * math.pi * 6011 * n / 48000)
+        0.12 * math.sin(2 * math.pi * 997 * n / rate)
+        + 0.08 * math.sin(2 * math.pi * min(6011, rate * 0.4) * n / rate)
         for n in range(count)
     )
     impulse = tuple(0.8 if n == count // 2 else 0.0 for n in range(count))
-    near_full = tuple(0.95 * math.sin(2 * math.pi * 997 * n / 48000) for n in range(count))
+    near_full = tuple(0.95 * math.sin(2 * math.pi * 997 * n / rate) for n in range(count))
     return [
         Case("silence", (0.0,) * count),
         Case("positive_dc", (0.25,) * count),
@@ -87,7 +86,6 @@ def simulate(samples: tuple[float, ...], osr: int) -> dict[str, float | int]:
 
 def run_matrix(frames: int) -> list[tuple[str, int, str, dict[str, float | int]]]:
     rows = []
-    cases = make_cases(frames)
     for profile, rates in (
         ("BDS4", (44100, 48000, 88200, 96000)),
         ("BDS8", (8000, 11025, 16000, 22050, 32000, 44100, 48000,
@@ -95,6 +93,7 @@ def run_matrix(frames: int) -> list[tuple[str, int, str, dict[str, float | int]]
     ):
         osr = 32 if profile == "BDS4" else 64
         for rate in rates:
+            cases = make_cases(frames, rate)
             for case in cases:
                 rows.append((profile, rate, case.name, simulate(case.samples, osr)))
     return rows
