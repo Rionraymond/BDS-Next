@@ -36,6 +36,7 @@ class StimulusTests(unittest.TestCase):
             expected_rms = 0.25 / math.sqrt(2) if name != "tone_low" else 0.01 / math.sqrt(2)
             measured_rms = math.sqrt(sum(x * x for x in samples) / count)
             self.assertAlmostEqual(measured_rms, expected_rms, places=12)
+            self.assertAlmostEqual(sum(samples), 0.0, places=11)
             self.assertGreater(bin_number, 0)
 
     def test_invalid_geometry_is_rejected(self) -> None:
