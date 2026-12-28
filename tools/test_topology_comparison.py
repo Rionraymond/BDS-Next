@@ -1,5 +1,6 @@
 """Regression tests for alternate feedback topology plumbing and measurements."""
 from __future__ import annotations
+import math
 import unittest
 from modulator_candidate import (BDS4_CANDIDATE,BDS8_CANDIDATE,
     BDS4_EF1_CANDIDATE,BDS8_EF1_CANDIDATE,TernaryModulator)
@@ -25,14 +26,21 @@ class TopologyComparisonTests(unittest.TestCase):
         self.assertEqual(r.right.modulator.symbol_zero,8*32)
     def test_reconstructed_topology_matrix_geometry_and_finite_results(self):
         report=run_matrix(256,32)
-        self.assertEqual(report["case_count"],96)
+        self.assertEqual(report["case_count"],192)
+        self.assertEqual(len(report["left_phase_radians"]),4)
+        self.assertEqual(len(report["group_summaries"]),4)
         for case in report["cases"]:
             self.assertTrue(case["candidate"].endswith(("-A", "-B", "-X")))
-            self.assertIn(case["left_phase_rad"], (0.0, 1.5707963267948966))
+            self.assertTrue(any(math.isclose(case["left_phase_rad"], phase)
+                                for phase in report["left_phase_radians"]))
             for channel in ("left","right"):
                 self.assertGreaterEqual(case[channel]["fundamental_peak"],0.0)
-                self.assertTrue(case[channel]["thdn_db"]==case[channel]["thdn_db"])
+                self.assertTrue(math.isfinite(case[channel]["thdn_db"]))
             self.assertEqual(case["overload_count_left"],0)
             self.assertEqual(case["overload_count_right"],0)
+        for summary in report["group_summaries"]:
+            self.assertEqual(summary["case_count"],48)
+            self.assertLessEqual(summary["left_tracking_valid_count"],48)
+            self.assertLessEqual(summary["right_tracking_valid_count"],48)
 
 if __name__=="__main__": unittest.main()

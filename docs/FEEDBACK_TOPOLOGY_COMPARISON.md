@@ -1,25 +1,28 @@
 # Feedback topology comparison
 
-**Status:** experimental only. The existing BDS4/BDS8 second-order configurations remain the reference baselines.
+**Status:** experimental only. Existing BDS4/BDS8 second-order configurations remain unchanged reference baselines.
 
-## Added candidate
+## Candidate under test
 
-A first-order error-feedback candidate is now available for each profile with coefficients (a=1, b=0). It is intentionally a simple topology contrast, not a claim that lower order is better. The recurrence and ternary quantizer are unchanged; only the second feedback coefficient is zeroed and the first coefficient set to unity.
+A simple first-order error-feedback candidate is evaluated for each profile with coefficients (a=1, b=0). This is a topology contrast, not an assumption that a lower order is better. No baseline coefficient is changed.
 
-## Reconstructed-PCM matrix
+## Four-phase reconstructed-PCM matrix
 
-Run `python3 tools/measure_topology_comparison.py`. The deterministic matrix covers both profiles, baseline and first-order candidates, four low-level amplitudes (0.0003, 0.001, 0.003, 0.01 FS), and three coherent frequency positions (10%, 30%, 45% of source Nyquist): 48 cases.
+Run `python3 tools/measure_topology_comparison.py`. The matrix covers:
+- BDS4/44.1 kHz and BDS8/48 kHz;
+- existing second-order baseline and experimental first-order candidate;
+- four low-level amplitudes (0.0003, 0.001, 0.003, 0.01 FS);
+- three coherent frequency positions (10%, 30%, 45% of source Nyquist);
+- four left-channel phases (0, π/2, π, 3π/2), with a fixed +0.37-radian right-channel phase offset.
 
-The runner evaluates both reconstructed stereo channels and reports fundamental tracking, gain, THD+N, residual bands, state peaks, and overload counters. The CI matrix uses a short 256-frame analysis window and 256-frame warmup to limit runtime. Use larger standalone windows before drawing conclusions.
+This is 192 cases. The CI matrix uses 256 analyzed frames and a 256-frame warmup. Each case reports both reconstructed channels, fundamental tracking, gain, THD+N, residual bands, state peaks, and overload counters. Group summaries explicitly count missing/invalid fundamental tracking and compute median gain/THD+N only for validly tracked cases; a missing tone is never treated as an excellent residual result.
 
-## Interpretation limits
+## Interpretation and decision rule
 
-- The first-order candidate is a research branch only; no baseline coefficient is changed.
-- The current coherent-tone runner reports FIR delay but does not yet use its fractional-delay helper for residual alignment. Its short CI window is a regression/screening instrument, not a final quality comparison.
-- A candidate must show reliable fundamental tracking at every tested low-level point, bounded states, and improved reconstructed-PCM residual without regressions at ordinary levels or frequencies.
-- Broader phase, amplitude, frequency, DC, idle, transient, long-run, alias, chunk-boundary and independent-analyzer checks remain required before any promotion.
-- CI success means the diagnostic code ran and its invariants held; it is not a subjective listening result or a high-resolution quality certification.
+- The first-order candidate is research-only; no coefficients are promoted.
+- All four phases are a stronger phase-screening sample than the prior two-phase 96-case matrix, but are not an exhaustive phase sweep.
+- A candidate must reliably track the fundamental at every tested low-level point, maintain bounded states, and improve reconstructed residual without ordinary-level or frequency regressions.
+- These short coherent windows are not delay-aligned waveform validation, long-run proof, listening validation, or independent analyzer results.
+- CI success means the diagnostic code ran and its invariants held. It is not evidence of transparent audio or high-resolution codec performance.
 
-## Phase-expanded follow-up
-
-The matrix now repeats each amplitude/frequency/profile/topology point at two left-channel phases (0 and π/2 radians); the right channel retains a fixed +0.37-radian inter-channel offset. This expands the deterministic screening matrix from 48 to 96 cases and checks that candidate behavior is not an artifact of one input phase. It still does not replace broad phase sweeps, long records, delay-aligned waveform error, or independent measurement.
+The follow-up broadband waveform procedure is documented in `WAVEFORM_ALIGNMENT.md`.

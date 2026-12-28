@@ -1,8 +1,9 @@
-"""Compare feedback topologies through a phase-expanded reconstructed-PCM matrix."""
+"""Compare feedback topologies through a four-phase reconstructed-PCM matrix."""
 from __future__ import annotations
 import argparse
 import json
 import math
+from statistics import median
 from measure_end_to_end import run_case
 from modulator_candidate import (BDS4_CANDIDATE, BDS8_CANDIDATE,
     BDS4_EF1_CANDIDATE, BDS8_EF1_CANDIDATE)
@@ -11,7 +12,38 @@ PROFILES = (("BDS4", 44100, BDS4_CANDIDATE, BDS4_EF1_CANDIDATE),
             ("BDS8", 48000, BDS8_CANDIDATE, BDS8_EF1_CANDIDATE))
 AMPLITUDES = (0.0003, 0.001, 0.003, 0.01)
 FREQUENCY_FRACTIONS = (0.10, 0.30, 0.45)
-PHASES = (0.0, math.pi / 2.0)
+PHASES = (0.0, math.pi / 2.0, math.pi, 3.0 * math.pi / 2.0)
+
+
+def _group_summary(cases: list[dict]) -> list[dict]:
+    summaries = []
+    groups = sorted({(case["profile"], case["candidate"]) for case in cases})
+    for profile, candidate in groups:
+        group = [case for case in cases
+                 if case["profile"] == profile and case["candidate"] == candidate]
+        left_valid = [case for case in group if case["left_tracking_valid"]]
+        right_valid = [case for case in group if case["right_tracking_valid"]]
+        both_valid = [case for case in group
+                      if case["left_tracking_valid"] and case["right_tracking_valid"]]
+        def median_metric(rows: list[dict], channel: str, metric: str):
+            values = [row[channel][metric] for row in rows]
+            return median(values) if values else None
+        summaries.append({
+            "profile": profile, "candidate": candidate, "case_count": len(group),
+            "left_tracking_valid_count": len(left_valid),
+            "right_tracking_valid_count": len(right_valid),
+            "both_channels_tracking_valid_count": len(both_valid),
+            "invalid_channel_measurement_count": 2 * len(group) - len(left_valid) - len(right_valid),
+            "median_left_gain_db_when_tracking": median_metric(left_valid, "left", "gain_db"),
+            "median_right_gain_db_when_tracking": median_metric(right_valid, "right", "gain_db"),
+            "median_left_thdn_db_when_tracking": median_metric(left_valid, "left", "thdn_db"),
+            "median_right_thdn_db_when_tracking": median_metric(right_valid, "right", "thdn_db"),
+            "max_overload_count": max(
+                max(row["overload_count_left"], row["overload_count_right"])
+                for row in group),
+        })
+    return summaries
+
 
 def run_matrix(frames: int = 256, warmup: int = 256) -> dict:
     if frames < 256 or frames & (frames - 1):
@@ -40,8 +72,10 @@ def run_matrix(frames: int = 256, warmup: int = 256) -> dict:
         "amplitudes": list(AMPLITUDES),
         "frequency_fractions_of_nyquist": list(FREQUENCY_FRACTIONS),
         "left_phase_radians": list(PHASES),
+        "group_summaries": _group_summary(cases),
         "cases": cases,
     }
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -49,6 +83,7 @@ def main():
     parser.add_argument("--warmup", type=int, default=256)
     args = parser.parse_args()
     print(json.dumps(run_matrix(args.frames, args.warmup), indent=2, sort_keys=True))
+
 
 if __name__ == "__main__":
     main()
