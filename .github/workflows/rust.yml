@@ -59,6 +59,9 @@ jobs:
           cargo run --release --example benchmark_dsp -- BDS8 48000 4096
           cargo run --release --example benchmark_dsp -- BDS8 192000 4096
           cargo run --release --example benchmark_dsp -- BDS8 1536000 4096
+      - name: Benchmark production BDS1 streaming encoder
+        working-directory: rust
+        run: cargo run --release --example benchmark_encoder
       - name: Benchmark DSD 10/147 resampler
         working-directory: rust
         run: cargo run --release --example benchmark_dsd
