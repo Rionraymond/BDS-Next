@@ -533,8 +533,16 @@ mod tests {
             let first = reference.process(&pcm_left, &pcm_right).unwrap();
             assert_eq!(pre_left, first.left_symbols[..expected]);
             assert_eq!(pre_right, first.right_symbols[..expected]);
-            assert_eq!(post_left.len(), expected);
-            assert_eq!(post_right.len(), expected);
+            let mut left_encoder = ChannelEncoder::new(profile, rate, None, None).unwrap();
+            let mut right_encoder = ChannelEncoder::new(profile, rate, None, None).unwrap();
+            let _ = left_encoder.process(&pcm_left).unwrap();
+            let _ = right_encoder.process(&pcm_right).unwrap();
+            let drain_frames = left_encoder.history_len();
+            let zeros = vec![0.0; drain_frames];
+            let left_drain = left_encoder.process(&zeros).unwrap();
+            let right_drain = right_encoder.process(&zeros).unwrap();
+            assert_eq!(post_left, left_drain[expected..expected * 2]);
+            assert_eq!(post_right, right_drain[expected..expected * 2]);
         }
 
         let (bytes, _, _) = encoded(Profile::Bds4, 44_100, 257);
@@ -749,7 +757,7 @@ mod tests {
     }
 
     #[test]
-    fn decoder_reconstruction_matches_one_shot_fir_with_prepended_preroll() {
+    fn decoder_reconstruction_matches_one_shot_fir_with_pre_and_post_roll() {
         for (profile, rate, osr) in [
             (Profile::Bds4, 44_100, 32usize),
             (Profile::Bds8, 48_000, 64usize),
@@ -760,6 +768,8 @@ mod tests {
             let delay_symbols = design.group_delay_output_samples as usize;
             let (pre_left, pre_right) =
                 decode_pre_roll(&parsed.metadata, delay_symbols).unwrap().unwrap();
+            let (post_left, post_right) =
+                decode_post_roll(&parsed.metadata, delay_symbols).unwrap().unwrap();
             let mut unpacker = TernaryUnpacker::new(parsed.header.symbol_count()).unwrap();
             let symbols = unpacker.push(&parsed.payload).unwrap();
             unpacker.finish().unwrap();
@@ -772,8 +782,10 @@ mod tests {
 
             let mut one_shot_left = pre_left.clone();
             one_shot_left.extend_from_slice(&payload_left);
+            one_shot_left.extend_from_slice(&post_left);
             let mut one_shot_right = pre_right.clone();
             one_shot_right.extend_from_slice(&payload_right);
+            one_shot_right.extend_from_slice(&post_right);
             let mut one_shot_left_reconstructor = TernaryReconstructor::new(&design).unwrap();
             let mut one_shot_right_reconstructor = TernaryReconstructor::new(&design).unwrap();
             let expected_left = one_shot_left_reconstructor.process(&one_shot_left).unwrap().samples;
