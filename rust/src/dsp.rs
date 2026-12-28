@@ -550,6 +550,18 @@ mod tests {
     }
 
     #[test]
+    fn near_full_scale_pcm_step_is_handled_without_nonfinite_output() {
+        let mut dsp = StereoDsp::new(Profile::Bds4, 44_100, None, None).unwrap();
+        let left = vec![0.999; 256];
+        let right = vec![-0.999; 256];
+        let block = dsp.process(&left, &right).unwrap();
+        let tail = dsp.flush().unwrap();
+        assert!(block.left_pcm.iter().chain(&block.right_pcm)
+            .chain(&tail.left_pcm).chain(&tail.right_pcm)
+            .all(|v| v.is_finite()));
+    }
+
+    #[test]
     fn stereo_full_chain_has_independent_channels_and_contiguous_symbols() {
         // The source-rate-aware FIR has roughly 54 input-frame group delay
         // at 44.1 kHz; use a record long enough to pass startup latency.
