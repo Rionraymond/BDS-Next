@@ -30,3 +30,26 @@ Run from the repository's `tools` directory:
 ```sh
 python3 measure_end_to_end.py --frames 1024 --warmup 512
 ```
+
+
+## First CI measurement baseline
+
+The first default matrix completed successfully in GitHub Actions run #122, commit `35071b53d42e19e1b1f23919efeb1d4760b80174`. Test conditions: 0.25 FS peak sine input, 512 startup frames discarded, 1,024 analyzed frames, independent left/right phases, default source-bandwidth filters, and the current experimental modulator coefficients.
+
+| Profile | Tone | Left THD+N | Right THD+N | Left gain | Right gain |
+|---|---:|---:|---:|---:|---:|
+| BDS4 / 44.1 kHz | 904 Hz | -59.04 dB | -59.03 dB | -0.00001 dB | +0.00001 dB |
+| BDS4 / 44.1 kHz | 9.17 kHz | -59.35 dB | -60.06 dB | +0.00075 dB | +0.00082 dB |
+| BDS4 / 44.1 kHz | 19.38 kHz | -60.20 dB | -59.58 dB | +0.00427 dB | +0.00373 dB |
+| BDS8 / 48 kHz | 984 Hz | -61.89 dB | -61.80 dB | -0.00002 dB | +0.00004 dB |
+| BDS8 / 48 kHz | 9.98 kHz | -63.82 dB | -63.98 dB | +0.00042 dB | +0.00006 dB |
+| BDS8 / 48 kHz | 21.09 kHz | -63.07 dB | -65.72 dB | -0.00384 dB | -0.00267 dB |
+
+Across this limited matrix:
+- Fundamental gain deviation was approximately -0.00384 dB to +0.00427 dB.
+- THD+N ranged from approximately -59.0 dB to -65.7 dB.
+- DC offsets remained below 2.1e-7 FS in magnitude.
+- No modulator overload events were reported.
+- The chain reported FIR-only latency of 106.96875 source samples for BDS4 and 100.15625 samples for BDS8. This excludes any separately modeled modulator latency.
+
+**Interpretation:** fundamental amplitude tracking is encouraging in these stationary tests, but the measured residual level is not sufficient evidence for a high-resolution codec claim. The THD+N values are only prototype diagnostics, not standardized results; the measurement bandwidth extends to Nyquist, the startup discard is finite, and no independent analyzer has verified the helper. More work is required on in-band noise, idle tones, level sweeps, intermodulation, alias rejection, transients, longer settling, and delay compensation. The current modulator must remain experimental.
