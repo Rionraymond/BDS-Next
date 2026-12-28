@@ -153,6 +153,128 @@ impl<W:Write+Seek>BdsWriter<W>{
     }
 }
 
+/// Incremental BDS1 v1 payload validator/CRC accumulator for externally spooled output.
+/// The caller writes prefix(), each payload chunk, and finally patches the returned header
+/// at byte offset zero. The file remains one contiguous payload with no chunk index.
+pub struct BdsStreamWriter {
+    config: WriterConfig,
+    metadata: Vec<u8>,
+    expected_payload: u64,
+    payload_written: u64,
+    crc: u32,
+    last_byte: Option<u8>,
+}
+impl BdsStreamWriter {
+    pub fn new(config: WriterConfig, metadata: &Value) -> Result<Self, Error> {
+        if config.sample_rate == 0 || config.frame_count == 0 || config.channels != 2
+            || !matches!(config.bit_depth, 16 | 24) {
+            return Err(Error::Invalid("BDS1 writer configuration"));
+        }
+        if config.profile == Profile::Bds4 && !(44_100..=96_000).contains(&config.sample_rate) {
+            return Err(Error::Invalid("BDS4 sample rate must be 44.1–96 kHz"));
+        }
+        if !metadata.is_object() { return Err(Error::Invalid("BDS1 metadata must be JSON object")); }
+        if let Some(value) = metadata.get("osr") {
+            if value.as_u64() != Some(config.profile.osr() as u64) {
+                return Err(Error::Invalid("BDS1 writer metadata OSR mismatch"));
+            }
+        }
+        if let Some(value) = metadata.get("profile") {
+            let expected = match config.profile { Profile::Bds4 => "BDS4", Profile::Bds8 => "BDS8" };
+            if value.as_str() != Some(expected) {
+                return Err(Error::Invalid("BDS1 writer metadata profile mismatch"));
+            }
+        }
+        if let Some(value) = metadata.get("codec") {
+            if value.as_str() != Some("BDS") {
+                return Err(Error::Invalid("BDS1 writer metadata codec identity"));
+            }
+        }
+        let metadata = serde_json::to_vec(metadata)
+            .map_err(|_| Error::Invalid("BDS1 metadata serialization"))?;
+        if metadata.is_empty() || metadata.len() > MAX_METADATA_SIZE {
+            return Err(Error::Invalid("BDS1 metadata size limit"));
+        }
+        let symbols = config.frame_count.checked_mul(config.channels as u64)
+            .and_then(|v| v.checked_mul(config.profile.osr() as u64))
+            .ok_or(Error::Overflow("BDS1 writer symbol count"))?;
+        let expected_payload = symbols.checked_add(4)
+            .ok_or(Error::Overflow("BDS1 writer payload rounding"))? / 5;
+        Ok(Self {
+            config, metadata, expected_payload, payload_written: 0,
+            crc: 0xffff_ffff, last_byte: None,
+        })
+    }
+
+    /// Placeholder 44-byte header followed by the final UTF-8 JSON metadata.
+    pub fn prefix(&self) -> Vec<u8> {
+        let mut prefix = vec![0u8; HEADER_SIZE];
+        prefix.extend_from_slice(&self.metadata);
+        prefix
+    }
+
+    pub fn metadata_size(&self) -> usize { self.metadata.len() }
+    pub fn payload_written(&self) -> u64 { self.payload_written }
+    pub fn expected_payload_size(&self) -> u64 { self.expected_payload }
+
+    /// Validate, account for CRC32, and accept one contiguous payload block.
+    pub fn write_payload(&mut self, bytes: &[u8]) -> Result<(), Error> {
+        let next = self.payload_written.checked_add(bytes.len() as u64)
+            .ok_or(Error::Overflow("BDS1 payload bytes"))?;
+        if next > self.expected_payload {
+            return Err(Error::Invalid("BDS1 writer payload exceeds declared geometry"));
+        }
+        if bytes.iter().any(|&byte| byte > 242) {
+            return Err(Error::Invalid("BDS1 writer Radix-3 byte range"));
+        }
+        for &byte in bytes {
+            self.crc ^= byte as u32;
+            for _ in 0..8 {
+                let mask = 0u32.wrapping_sub(self.crc & 1);
+                self.crc = (self.crc >> 1) ^ (0xedb8_8320 & mask);
+            }
+        }
+        if let Some(&last) = bytes.last() { self.last_byte = Some(last); }
+        self.payload_written = next;
+        Ok(())
+    }
+
+    /// Finalize and return the 44-byte header to patch at file offset zero.
+    pub fn finalize(self) -> Result<[u8; HEADER_SIZE], Error> {
+        if self.payload_written != self.expected_payload {
+            return Err(Error::Invalid("BDS1 writer payload length incomplete"));
+        }
+        let symbols = self.config.frame_count * self.config.channels as u64
+            * self.config.profile.osr() as u64;
+        let remainder = (symbols % 5) as usize;
+        if remainder != 0 {
+            let mut value = self.last_byte
+                .ok_or(Error::Invalid("BDS1 missing final payload byte"))? as u16;
+            let mut digits = [0u8; 5];
+            for index in (0..5).rev() {
+                digits[index] = (value % 3) as u8;
+                value /= 3;
+            }
+            if digits[remainder..].iter().any(|&digit| digit != 1) {
+                return Err(Error::Invalid("BDS1 non-neutral final padding"));
+            }
+        }
+        let mut header = [0u8; HEADER_SIZE];
+        header[0..4].copy_from_slice(b"BDS1");
+        put16(&mut header, 4, 1);
+        put16(&mut header, 6, HEADER_SIZE as u16);
+        put32(&mut header, 8, self.config.sample_rate);
+        header[12] = self.config.bit_depth;
+        header[13] = self.config.channels;
+        put16(&mut header, 14, self.config.profile.osr());
+        put64(&mut header, 20, self.config.frame_count);
+        put64(&mut header, 28, self.expected_payload);
+        put32(&mut header, 36, !self.crc);
+        put32(&mut header, 40, self.metadata.len() as u32);
+        Ok(header)
+    }
+}
+
 pub struct BdsStreamReader<R:Read+Seek>{input:R,pub header:Header,pub metadata:Value,payload_remaining:u64,crc:u32,last_byte:Option<u8>}
 impl<R:Read+Seek>BdsStreamReader<R>{
     pub fn new(mut input:R)->Result<Self,Error>{

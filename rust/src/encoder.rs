@@ -39,6 +39,23 @@ impl From<ContainerError> for EncoderError {
     fn from(value: ContainerError) -> Self { Self::Container(value) }
 }
 
+fn prepare_metadata(profile: Profile, mut metadata: Value) -> Result<Value, EncoderError> {
+    let profile_name = match profile { Profile::Bds4 => "BDS4", Profile::Bds8 => "BDS8" };
+    let object = metadata.as_object_mut().ok_or(EncoderError::InvalidMetadata)?;
+    for (key, expected) in [
+        ("codec", Value::String("BDS".to_owned())),
+        ("profile", Value::String(profile_name.to_owned())),
+        ("osr", Value::from(profile.osr())),
+    ] {
+        if let Some(existing) = object.get(key) {
+            if existing != &expected { return Err(EncoderError::InvalidMetadata); }
+        } else {
+            object.insert(key.to_owned(), expected);
+        }
+    }
+    Ok(metadata)
+}
+
 pub struct BdsEncoder {
     dsp: StereoDsp,
     packer: TernaryPacker,
@@ -58,19 +75,7 @@ impl BdsEncoder {
         if frame_count == 0 || !metadata.is_object() {
             return Err(EncoderError::InvalidMetadata);
         }
-        let profile_name = match profile { Profile::Bds4 => "BDS4", Profile::Bds8 => "BDS8" };
-        let object = metadata.as_object_mut().ok_or(EncoderError::InvalidMetadata)?;
-        for (key, expected) in [
-            ("codec", Value::String("BDS".to_owned())),
-            ("profile", Value::String(profile_name.to_owned())),
-            ("osr", Value::from(profile.osr())),
-        ] {
-            if let Some(existing) = object.get(key) {
-                if existing != &expected { return Err(EncoderError::InvalidMetadata); }
-            } else {
-                object.insert(key.to_owned(), expected);
-            }
-        }
+        metadata = prepare_metadata(profile, metadata)?;
         // Validate the selected DSP profile/rate before opening the output writer.
         let dsp = StereoDsp::new(profile, sample_rate, None, None)?;
         let writer = BdsWriter::new(
@@ -121,6 +126,79 @@ impl BdsEncoder {
     }
 }
 
+/// Encoder variant for browser/file-system streaming. It returns bounded payload
+/// blocks and a final header instead of retaining the complete .bds file in RAM.
+pub struct BdsStreamEncoder {
+    dsp: StereoDsp,
+    packer: TernaryPacker,
+    writer: crate::BdsStreamWriter,
+    declared_frames: u64,
+    processed_frames: u64,
+    profile: Profile,
+}
+impl BdsStreamEncoder {
+    pub fn new(
+        profile: Profile,
+        sample_rate: u32,
+        bit_depth: u8,
+        frame_count: u64,
+        metadata: Value,
+    ) -> Result<Self, EncoderError> {
+        if frame_count == 0 || !metadata.is_object() {
+            return Err(EncoderError::InvalidMetadata);
+        }
+        let metadata = prepare_metadata(profile, metadata)?;
+        let dsp = StereoDsp::new(profile, sample_rate, None, None)?;
+        let writer = crate::BdsStreamWriter::new(
+            WriterConfig { sample_rate, bit_depth, channels: 2, profile, frame_count },
+            &metadata,
+        )?;
+        Ok(Self {
+            dsp, packer: TernaryPacker::new(), writer,
+            declared_frames: frame_count, processed_frames: 0, profile,
+        })
+    }
+
+    pub fn profile(&self) -> Profile { self.profile }
+    pub fn processed_frames(&self) -> u64 { self.processed_frames }
+    pub fn declared_frames(&self) -> u64 { self.declared_frames }
+    pub fn prefix(&self) -> Vec<u8> { self.writer.prefix() }
+    pub fn left_stats(&self) -> &ModulatorStats { self.dsp.left_stats() }
+    pub fn right_stats(&self) -> &ModulatorStats { self.dsp.right_stats() }
+
+    /// Process a stereo PCM block and return only newly completed payload bytes.
+    pub fn process(&mut self, left: &[f64], right: &[f64]) -> Result<Vec<u8>, EncoderError> {
+        if left.len() != right.len() {
+            return Err(EncoderError::Dsp(DspError::StereoLengthMismatch));
+        }
+        let next = self.processed_frames.checked_add(left.len() as u64)
+            .ok_or(EncoderError::TooManyFrames)?;
+        if next > self.declared_frames { return Err(EncoderError::TooManyFrames); }
+        let block = self.dsp.process(left, right)?;
+        let bytes = self.packer.push(&block.interleaved_symbols)
+            .map_err(|e| EncoderError::Dsp(DspError::Modulator(e)))?;
+        self.writer.write_payload(&bytes)?;
+        self.processed_frames = next;
+        Ok(bytes)
+    }
+
+    /// Return final header bytes followed by any final partial radix-3 payload byte.
+    /// The caller appends the tail and patches the header at offset zero.
+    pub fn finalize(mut self) -> Result<Vec<u8>, EncoderError> {
+        if self.processed_frames != self.declared_frames {
+            return Err(EncoderError::FrameCountMismatch);
+        }
+        let tail = self.packer.finish()
+            .map_err(|e| EncoderError::Dsp(DspError::Modulator(e)))?;
+        self.writer.write_payload(&tail.bytes)?;
+        let header = self.writer.finalize()?;
+        let mut result = Vec::with_capacity(header.len() + tail.bytes.len());
+        result.extend_from_slice(&header);
+        result.extend_from_slice(&tail.bytes);
+        Ok(result)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -166,6 +244,29 @@ mod tests {
         let mut chunk = [0u8; 257];
         while reader.read_payload_chunk(&mut chunk).unwrap() > 0 {}
         reader.finish().unwrap();
+    }
+
+    #[test]
+    fn streaming_encoder_matches_in_memory_bds_byte_for_byte() {
+        let frames = 257;
+        let left = tone(frames, 0.19, 11);
+        let right = tone(frames, 0.13, 7);
+        let metadata = serde_json::json!({"source":{"kind":"pcm","sample_rate":44_100}});
+        let mut buffered = BdsEncoder::new(
+            Profile::Bds4, 44_100, 24, frames as u64, metadata.clone(),
+        ).unwrap();
+        let mut streaming = BdsStreamEncoder::new(
+            Profile::Bds4, 44_100, 24, frames as u64, metadata,
+        ).unwrap();
+        let mut assembled = streaming.prefix();
+        for (start, end) in [(0, 1), (1, 73), (73, 129), (129, 256), (256, 257)] {
+            buffered.process(&left[start..end], &right[start..end]).unwrap();
+            assembled.extend(streaming.process(&left[start..end], &right[start..end]).unwrap());
+        }
+        let final_parts = streaming.finalize().unwrap();
+        assembled[..44].copy_from_slice(&final_parts[..44]);
+        assembled.extend_from_slice(&final_parts[44..]);
+        assert_eq!(assembled, buffered.finalize().unwrap());
     }
 
     #[test]
