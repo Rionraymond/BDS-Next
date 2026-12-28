@@ -53,6 +53,8 @@ class TernaryReconstructor:
         self.transition_hz = transition
         self.stopband_edge_hz = stop
         self.taps = tuple(value / osr for value in candidate.taps)
+        self.passband_ripple_db = candidate.passband_ripple_db
+        self.stopband_attenuation_db = candidate.stopband_attenuation_db
         self.dc_gain = sum(self.taps)
         self.group_delay_high_rate_samples = (len(self.taps) - 1) / 2.0
         self.decimation_phase = int(round(self.group_delay_high_rate_samples)) % osr
