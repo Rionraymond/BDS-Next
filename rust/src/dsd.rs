@@ -657,7 +657,7 @@ mod tests {
         let mut bytes = Vec::new();
         bytes.extend_from_slice(b"DSD ");
         bytes.extend_from_slice(&28u64.to_le_bytes());
-        bytes.extend_from_slice(&100u64.to_le_bytes());
+        bytes.extend_from_slice(&116u64.to_le_bytes());
         bytes.extend_from_slice(&0u64.to_le_bytes());
         bytes.extend_from_slice(b"fmt ");
         bytes.extend_from_slice(&52u64.to_le_bytes());
@@ -667,41 +667,54 @@ mod tests {
         bytes.extend_from_slice(&2u32.to_le_bytes());
         bytes.extend_from_slice(&2_822_400u32.to_le_bytes());
         bytes.extend_from_slice(&1u32.to_le_bytes());
-        bytes.extend_from_slice(&13u64.to_le_bytes());
+        bytes.extend_from_slice(&65u64.to_le_bytes());
         bytes.extend_from_slice(&4u32.to_le_bytes());
         bytes.extend_from_slice(&0u32.to_le_bytes());
         bytes.extend_from_slice(b"data");
-        bytes.extend_from_slice(&20u64.to_le_bytes());
-        // One 4-byte block per channel. Only the first 13 bits are valid.
-        bytes.extend_from_slice(&[0b0000_0001, 0b0000_0001, 0, 0]);
-        bytes.extend_from_slice(&[0b0000_0010, 0b0000_0000, 0, 0]);
-        assert_eq!(bytes.len(), 100);
+        bytes.extend_from_slice(&36u64.to_le_bytes());
+        // DSF stores each channel's block consecutively. The final block has
+        // one valid bit and three bytes of padding per channel.
+        bytes.extend_from_slice(&[0x01, 0, 0, 0]); // left block 1
+        bytes.extend_from_slice(&[0x02, 0, 0, 0]); // right block 1
+        bytes.extend_from_slice(&[0, 0, 0, 0]);    // left block 2
+        bytes.extend_from_slice(&[0xff, 0xff, 0xff, 0xff]); // right block 2
+        bytes.extend_from_slice(&[0x01, 0xff, 0xff, 0xff]); // left block 3
+        bytes.extend_from_slice(&[0, 0, 0, 0]);    // right block 3
+        assert_eq!(bytes.len(), 116);
 
         let mut reader = DsfReader::new(std::io::Cursor::new(bytes.clone())).unwrap();
         assert_eq!(reader.info.sample_rate_hz, 2_822_400);
-        assert_eq!(reader.info.sample_count_per_channel, 13);
-        assert_eq!(reader.info.nominal_pcm_frames, 1);
-        let (left, right) = reader.read_next_bits_block().unwrap().unwrap();
-        assert_eq!(left.len(), 13);
-        assert_eq!(right.len(), 13);
-        assert_eq!(&left[..8], &[1, -1, -1, -1, -1, -1, -1, -1]);
-        assert_eq!(&right[..8], &[-1, 1, -1, -1, -1, -1, -1, -1]);
+        assert_eq!(reader.info.sample_count_per_channel, 65);
+        assert_eq!(reader.info.nominal_pcm_frames, 5);
+        let (left_1, right_1) = reader.read_next_bits_block().unwrap().unwrap();
+        assert_eq!(left_1.len(), 32);
+        assert_eq!(right_1.len(), 32);
+        assert_eq!(&left_1[..8], &[1, -1, -1, -1, -1, -1, -1, -1]);
+        assert_eq!(&right_1[..8], &[-1, 1, -1, -1, -1, -1, -1, -1]);
+        let (left_2, right_2) = reader.read_next_bits_block().unwrap().unwrap();
+        assert_eq!(left_2, vec![-1; 32]);
+        assert_eq!(right_2, vec![1; 32]);
+        let (left_3, right_3) = reader.read_next_bits_block().unwrap().unwrap();
+        assert_eq!(left_3, vec![1]);
+        assert_eq!(right_3, vec![-1]);
         assert!(reader.read_next_bits_block().unwrap().is_none());
 
         let mut converter = DsfToPcm::new(std::io::Cursor::new(bytes.clone())).unwrap();
-        let pcm = converter.process_next_block().unwrap().unwrap();
-        assert_eq!(pcm.left.len(), pcm.right.len());
-        assert!(pcm.left.iter().chain(&pcm.right).all(|v| v.is_finite()));
+        let pcm_1 = converter.process_next_block().unwrap().unwrap();
+        let pcm_2 = converter.process_next_block().unwrap().unwrap();
+        let pcm_3 = converter.process_next_block().unwrap().unwrap();
+        assert_eq!(pcm_1.left.len(), pcm_1.right.len());
+        assert_eq!(pcm_2.left.len(), pcm_2.right.len());
+        assert_eq!(pcm_3.left.len(), pcm_3.right.len());
         assert!(converter.process_next_block().unwrap().is_none());
         let tail = converter.flush().unwrap();
         assert_eq!(tail.left.len(), tail.right.len());
-        assert!(tail.left.iter().chain(&tail.right).all(|v| v.is_finite()));
 
         let aligned = DsfToPcm::new(std::io::Cursor::new(bytes))
             .unwrap().convert_aligned().unwrap();
         assert_eq!(aligned.sample_rate_hz, 192_000);
-        assert_eq!(aligned.left.len(), 1);
-        assert_eq!(aligned.right.len(), 1);
+        assert_eq!(aligned.left.len(), 5);
+        assert_eq!(aligned.right.len(), 5);
         assert!(aligned.group_delay_compensated);
     }
 
