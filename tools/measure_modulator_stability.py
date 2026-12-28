@@ -83,7 +83,7 @@ def run_profile(config, record_symbols: int = RECORD) -> dict:
             "input_peak": amplitude,
             "input_frequency_cycles_per_symbol": tone_bin / record_symbols,
             "symbol_mean": result.symbol_mean,
-            "symbol_mean_error": result.symbol_mean,
+            "symbol_mean_error": result.symbol_mean - sum(samples) / len(samples),
             "peak_state_1": result.peak_state_1,
             "peak_state_2": result.peak_state_2,
             "overload_count": result.overload_count,
