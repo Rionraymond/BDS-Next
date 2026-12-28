@@ -4,7 +4,7 @@ Persistent implementation handoff log. Update after every completed roadmap step
 
 ## Current milestone — Step 1: BDSN v1 seekable writer
 
-**Source implementation:** committed; **CI status:** pending verification.
+**Source implementation:** committed and CI-validated on 2026-12-28.\n\n**Validation commit:** 4da0824ffe6d7aa9af9122216b765059f4786c60\n\n**GitHub Actions:** Rust CI run 52269367377 — success. Formatting, all 7 tests, and Clippy completed successfully.
 
 ### Added
 - Public MetadataInput, WriterConfig, and BdsnWriter<W: Write + Seek> API.
@@ -26,7 +26,7 @@ Persistent implementation handoff log. Update after every completed roadmap step
 
 ## Roadmap state
 
-1. [x] BDSN v1 seekable writer and parser round-trip tests — source committed; CI pending.
+1. [x] BDSN v1 seekable writer and parser round-trip tests — CI passed; 7 tests passed, Clippy passed.
 2. [ ] Streaming reader/writer adapters and bounded-memory index strategy.
 3. [ ] Metadata semantic validation, artwork and BDLR validation, expanded adversarial tests.
 4. [ ] BDS4/BDS8 DSP design, implementation, and independent fidelity validation.
