@@ -306,3 +306,9 @@ After each completed roadmap step, update this file with date, commit, implement
 - Scope is deliberately limited to the reconstruction stage. A coordinated end-to-end flush must still drain interpolation history, modulator state, and reconstruction history in the correct order; fractional-delay alignment is also not implemented.
 - CI validation pending for this commit.
 - Next: verify fractional-delay alignment and then add reconstruction alias/transient tests before treating any measured response as a quality gate.
+
+
+### Reconstructed-PCM matrix CI validation (2026-12-28)
+- GitHub Actions run #150 (`52289172090`), commit `c1d1b98a9a8ad4dc44b35cdfba0a8081183ac5b0`, completed successfully.
+- CI executed all 40 reconstructed-PCM combinations across BDS4/BDS8, five source-Nyquist-relative tone positions, and four amplitudes using a 256-frame coherent analysis window and 256-frame warmup.
+- This validates execution and regression coverage of the experimental matrix, not production audio quality. The compact CI record has lower frequency resolution than the standalone 1,024-frame default.
