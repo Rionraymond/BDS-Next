@@ -1187,4 +1187,26 @@ mod tests {
         assert_eq!(stream.process(&[0.0]), Err(DsdError::ProcessAfterFlush));
     }
 
+    #[test]
+    fn dsf_aligned_stream_flush_is_idempotent() {
+        let mut bytes = dsf_prefix(2_822_400, 2, 4, 65, 36);
+        bytes.extend_from_slice(&[0x01, 0, 0, 0, 0x02, 0, 0, 0]);
+        bytes.extend_from_slice(&[0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff]);
+        bytes.extend_from_slice(&[0x01, 0xff, 0xff, 0xff, 0, 0, 0, 0]);
+        let mut converter = DsfToPcm::new(std::io::Cursor::new(bytes)).unwrap();
+        let mut aligned_frames = 0usize;
+        while let Some(block) = converter.process_next_aligned_block().unwrap() {
+            assert_eq!(block.left.len(), block.right.len());
+            aligned_frames += block.left.len();
+        }
+        let tail = converter.flush_aligned().unwrap();
+        aligned_frames += tail.left.len();
+        assert_eq!(aligned_frames, 5);
+        assert!(converter.flush_aligned().unwrap().left.is_empty());
+        assert!(matches!(
+            converter.process_next_aligned_block(),
+            Err(DsdError::ProcessAfterFlush)
+        ));
+    }
+
 }
