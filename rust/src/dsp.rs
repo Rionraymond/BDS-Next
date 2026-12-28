@@ -368,6 +368,93 @@ pub struct StereoFlush {
     pub reconstruction_tail_frames: usize,
 }
 
+/// Symbol-only stereo encoder used by the file writer. It shares the exact
+/// interpolation and modulator state with StereoDsp but skips diagnostic PCM
+/// reconstruction, which the BDS container writer does not need.
+#[derive(Debug, Clone)]
+pub struct StereoEncoder {
+    profile: Profile,
+    osr: usize,
+    left_encoder: ChannelEncoder,
+    right_encoder: ChannelEncoder,
+    input_frames_processed: u64,
+    flushed: bool,
+}
+impl StereoEncoder {
+    pub fn new(profile: Profile, rate: u32, cutoff: Option<f64>, transition: Option<f64>) -> Result<Self, DspError> {
+        Ok(Self {
+            profile,
+            osr: profile.osr() as usize,
+            left_encoder: ChannelEncoder::new(profile, rate, cutoff, transition)?,
+            right_encoder: ChannelEncoder::new(profile, rate, cutoff, transition)?,
+            input_frames_processed: 0,
+            flushed: false,
+        })
+    }
+    pub fn reset(&mut self) {
+        self.left_encoder.reset();
+        self.right_encoder.reset();
+        self.input_frames_processed = 0;
+        self.flushed = false;
+    }
+    pub fn profile(&self) -> Profile { self.profile }
+    pub fn osr(&self) -> usize { self.osr }
+    pub fn left_stats(&self) -> &ModulatorStats { self.left_encoder.stats() }
+    pub fn right_stats(&self) -> &ModulatorStats { self.right_encoder.stats() }
+    pub fn input_frames_processed(&self) -> u64 { self.input_frames_processed }
+
+    /// Process bounded stereo PCM and return BDS1 frame/channel/phase symbol order.
+    pub fn process(&mut self, left: &[f64], right: &[f64]) -> Result<Vec<i8>, DspError> {
+        if self.flushed { return Err(DspError::ProcessAfterFlush); }
+        if left.len() != right.len() { return Err(DspError::StereoLengthMismatch); }
+        if left.iter().chain(right).any(|sample| !sample.is_finite()) {
+            return Err(DspError::NonFiniteInput);
+        }
+        if left.iter().chain(right).any(|sample| sample.abs() > 1.0) {
+            return Err(DspError::PcmOutOfRange);
+        }
+        let next_frames = self.input_frames_processed.checked_add(left.len() as u64)
+            .ok_or(DspError::StateOverflow)?;
+        let left_symbols = self.left_encoder.process(left)?;
+        let right_symbols = self.right_encoder.process(right)?;
+        let expected = left.len().checked_mul(self.osr).ok_or(DspError::StateOverflow)?;
+        if left_symbols.len() != expected || right_symbols.len() != expected {
+            return Err(DspError::OutputFrameMismatch);
+        }
+        let mut interleaved = Vec::with_capacity(expected.checked_mul(2).ok_or(DspError::StateOverflow)?);
+        for frame in 0..left.len() {
+            let start = frame * self.osr;
+            let end = start + self.osr;
+            interleaved.extend_from_slice(&left_symbols[start..end]);
+            interleaved.extend_from_slice(&right_symbols[start..end]);
+        }
+        self.input_frames_processed = next_frames;
+        Ok(interleaved)
+    }
+
+    /// Drain interpolation history as interleaved symbols without PCM reconstruction.
+    pub fn flush(&mut self) -> Result<Vec<i8>, DspError> {
+        if self.flushed { return Ok(Vec::new()); }
+        let drain = self.left_encoder.history_len();
+        if drain != self.right_encoder.history_len() { return Err(DspError::OutputFrameMismatch); }
+        let zeros = vec![0.0; drain];
+        let left_symbols = self.left_encoder.process(&zeros)?;
+        let right_symbols = self.right_encoder.process(&zeros)?;
+        if left_symbols.len() != drain * self.osr || right_symbols.len() != drain * self.osr {
+            return Err(DspError::OutputFrameMismatch);
+        }
+        let mut interleaved = Vec::with_capacity(drain * self.osr * 2);
+        for frame in 0..drain {
+            let start = frame * self.osr;
+            let end = start + self.osr;
+            interleaved.extend_from_slice(&left_symbols[start..end]);
+            interleaved.extend_from_slice(&right_symbols[start..end]);
+        }
+        self.flushed = true;
+        Ok(interleaved)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct StereoDsp {
     profile: Profile,
@@ -680,6 +767,34 @@ mod tests {
         let chunked_tail = chunked.flush().unwrap();
         assert_eq!(chunked_tail.left_pcm, whole_tail.left_pcm);
         assert_eq!(chunked_tail.right_pcm, whole_tail.right_pcm);
+    }
+
+    #[test]
+    fn symbol_only_encoder_matches_diagnostic_dsp_symbols() {
+        let left: Vec<f64> = (0..257).map(|i| 0.1 * (i as f64 * 0.017).sin()).collect();
+        let right: Vec<f64> = (0..257).map(|i| 0.08 * (i as f64 * 0.021 + 0.4).sin()).collect();
+        let mut diagnostic = StereoDsp::new(Profile::Bds8, 48_000, None, None).unwrap();
+        let expected = diagnostic.process(&left, &right).unwrap().interleaved_symbols;
+        let mut encoder = StereoEncoder::new(Profile::Bds8, 48_000, None, None).unwrap();
+        assert_eq!(encoder.process(&left, &right).unwrap(), expected);
+    }
+
+    #[test]
+    fn symbol_only_encoder_is_chunk_invariant_and_flushes_once() {
+        let left: Vec<f64> = (0..513).map(|i| 0.12 * (i as f64 * 0.011).sin()).collect();
+        let right: Vec<f64> = (0..513).map(|i| 0.09 * (i as f64 * 0.019 + 0.2).sin()).collect();
+        let mut whole = StereoEncoder::new(Profile::Bds4, 44_100, None, None).unwrap();
+        let mut expected = whole.process(&left, &right).unwrap();
+        expected.extend(whole.flush().unwrap());
+        let mut chunked = StereoEncoder::new(Profile::Bds4, 44_100, None, None).unwrap();
+        let mut actual = Vec::new();
+        for (start, end) in [(0, 1), (1, 73), (73, 257), (257, 513)] {
+            actual.extend(chunked.process(&left[start..end], &right[start..end]).unwrap());
+        }
+        actual.extend(chunked.flush().unwrap());
+        assert_eq!(actual, expected);
+        assert!(chunked.flush().unwrap().is_empty());
+        assert_eq!(chunked.process(&[], &[]), Err(DspError::ProcessAfterFlush));
     }
 
     #[test]

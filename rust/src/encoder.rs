@@ -57,7 +57,7 @@ fn prepare_metadata(profile: Profile, mut metadata: Value) -> Result<Value, Enco
 }
 
 pub struct BdsEncoder {
-    dsp: StereoDsp,
+    dsp: StereoEncoder,
     packer: TernaryPacker,
     writer: Option<BdsWriter<Cursor<Vec<u8>>>>,
     declared_frames: u64,
@@ -77,7 +77,7 @@ impl BdsEncoder {
         }
         metadata = prepare_metadata(profile, metadata)?;
         // Validate the selected DSP profile/rate before opening the output writer.
-        let dsp = StereoDsp::new(profile, sample_rate, None, None)?;
+        let dsp = StereoEncoder::new(profile, sample_rate, None, None)?;
         let writer = BdsWriter::new(
             Cursor::new(Vec::new()),
             WriterConfig {
@@ -104,8 +104,8 @@ impl BdsEncoder {
         let next = self.processed_frames.checked_add(left.len() as u64)
             .ok_or(EncoderError::TooManyFrames)?;
         if next > self.declared_frames { return Err(EncoderError::TooManyFrames); }
-        let block = self.dsp.process(left, right)?;
-        let bytes = self.packer.push(&block.interleaved_symbols)
+        let symbols = self.dsp.process(left, right)?;
+        let bytes = self.packer.push(&symbols)
             .map_err(|e| EncoderError::Dsp(DspError::Modulator(e)))?;
         self.writer.as_mut().ok_or(EncoderError::AlreadyFinalized)?.write_payload(&bytes)?;
         self.processed_frames = next;
