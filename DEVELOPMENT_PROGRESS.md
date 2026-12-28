@@ -150,3 +150,12 @@ After each completed roadmap step, update this file with date, commit, implement
 - Added regression coverage for BDS4/BDS8 symbol counts and ordering, independent channel state, reset determinism, mismatched input lengths, and contiguous-versus-irregular-chunk equivalence.
 - This milestone validates stereo orchestration and ordering only. The modulator coefficients remain experimental; no reconstruction decoder, payload packing, spectral quality, or performance claim is established.
 - Next: implement a matched reconstruction reference, then measure complete interpolation/modulation/reconstruction response and in-band noise before selecting any production topology.
+
+
+### Source-bandwidth-aware interpolation (2026-12-28)
+- Removed the fixed 20 kHz design assumption from the experimental FIR candidate path.
+- Added a sample-rate-aware design entry point. With no explicit source cutoff, the declared passband extends to the source Nyquist limit; when a trusted source/mastering cutoff is supplied, that cutoff and configured transition width define the filter edges.
+- The default transition width is 10% of source Nyquist. It is a filter transition, not a promise of content above the source Nyquist.
+- Exposed sample rate and optional cutoff/transition settings through mono and stereo reference pipelines.
+- Added deterministic tests for 44.1 kHz through 1.536 MHz source-rate Nyquist mapping, explicit cutoff handling, and invalid edge rejection.
+- This is an experimental interpolation-design policy only. End-to-end reconstruction, spectral fidelity, alias rejection, modulator noise, and performance remain to be measured before production use. BDS1 v1 .bds and BDS4/BDS8 OSR assignments are unchanged.
