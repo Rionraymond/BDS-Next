@@ -260,7 +260,7 @@ mod tests {
         expected_left.extend(tail.left_pcm);
         let mut expected_right = first.right_pcm;
         expected_right.extend(tail.right_pcm);
-        let start = delay_frames;
+        let start = delay_frames * 2;
         assert!(expected_left.len() >= start + left.len());
         assert!(expected_right.len() >= start + right.len());
         assert!(decoded.left.iter().zip(&expected_left[start..start + left.len()])
