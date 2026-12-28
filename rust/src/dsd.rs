@@ -257,13 +257,16 @@ impl DsdToPcm {
                 // Polyphase taps advance by the rational up-factor for each
                 // adjacent input sample. A triple-mirrored ring lets the dot
                 // product read contiguous history without a modulo per tap.
-                let age = (last_input - max_n) as usize;
+                let age = (last_input - min_n) as usize;
                 let mut history_index = self.write_index + 2 * self.history_len - age;
-                let mut tap_index = (t - max_n * DSD_RATIO_UP) as usize;
-                for _ in min_n..=max_n {
+                let mut tap_index = (t - min_n * DSD_RATIO_UP) as usize;
+                let count = max_n - min_n;
+                for offset in 0..=count {
                     acc += self.filter.taps[tap_index] * self.history[history_index] as f64;
-                    tap_index += DSD_RATIO_UP as usize;
-                    history_index -= 1;
+                    if offset < count {
+                        tap_index -= DSD_RATIO_UP as usize;
+                        history_index += 1;
+                    }
                 }
             }
             output.push(acc);
@@ -623,6 +626,77 @@ pub fn unpack_dsf_byte_lsb_first(byte: u8) -> [i8; 8] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn reference_emit_until(
+        taps: &[f64],
+        history: &[i8],
+        history_len: usize,
+        write_index: usize,
+        input_count: u64,
+        next_output: &mut u64,
+        available: u64,
+        output: &mut Vec<f64>,
+    ) {
+        while *next_output * DSD_RATIO_DOWN < available {
+            let t = *next_output * DSD_RATIO_DOWN;
+            let last_input = input_count.saturating_sub(1);
+            let max_n = (t / DSD_RATIO_UP).min(last_input);
+            let oldest_intermediate = t.saturating_sub(taps.len() as u64 - 1);
+            let min_n = oldest_intermediate.div_ceil(DSD_RATIO_UP);
+            let mut acc = 0.0;
+            if input_count > 0 && min_n <= max_n {
+                for n in min_n..=max_n {
+                    let tap_index = (t - n * DSD_RATIO_UP) as usize;
+                    let age = (last_input - n) as usize;
+                    let history_index =
+                        (write_index + history_len - (age % history_len)) % history_len;
+                    acc += taps[tap_index] * history[history_index] as f64;
+                }
+            }
+            output.push(acc);
+            *next_output += 1;
+        }
+    }
+
+    fn reference_resample(bits: &[i8], taps: &[f64]) -> Vec<f64> {
+        let history_len = taps.len().div_ceil(DSD_RATIO_UP as usize) + 1;
+        let mut history = vec![0i8; history_len];
+        let mut write_index = 0usize;
+        let mut input_count = 0u64;
+        let mut next_output = 0u64;
+        let mut output = Vec::new();
+        for &bit in bits {
+            history[write_index] = bit;
+            input_count += 1;
+            reference_emit_until(
+                taps, &history, history_len, write_index, input_count,
+                &mut next_output, input_count * DSD_RATIO_UP, &mut output,
+            );
+            write_index = (write_index + 1) % history_len;
+        }
+        write_index = (write_index + history_len - 1) % history_len;
+        let available = input_count * DSD_RATIO_UP + taps.len() as u64 - 1;
+        reference_emit_until(
+            taps, &history, history_len, write_index, input_count,
+            &mut next_output, available, &mut output,
+        );
+        output
+    }
+
+    #[test]
+    fn mirrored_dsd_history_matches_direct_ring_reference() {
+        let bits: Vec<i8> = (0..4096)
+            .map(|index| if (index * 17 + index / 7) % 5 < 2 { -1 } else { 1 })
+            .collect();
+        let mut converter = DsdToPcm::default_for_rate(2_822_400).unwrap();
+        let mut actual = converter.process_bits(&bits).unwrap().samples;
+        actual.extend(converter.flush().unwrap().samples);
+        let expected = reference_resample(&bits, &converter.filter.taps);
+        assert_eq!(actual.len(), expected.len());
+        let max_error = actual.iter().zip(&expected)
+            .map(|(a, b)| (a - b).abs()).fold(0.0f64, f64::max);
+        assert!(max_error < 1e-12, "mirrored DSD history differs from direct reference: {max_error}");
+    }
 
     #[test]
     fn dsd_rates_follow_exact_10_over_147_mapping() {
