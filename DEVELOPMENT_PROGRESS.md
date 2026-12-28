@@ -196,3 +196,12 @@ After each completed roadmap step, update this file with date, commit, implement
 - Added explicit group-delay reporting for the reconstruction stage and combined interpolation/reconstruction FIR latency in source-rate samples. This is reported latency only; delay compensation and FIR-tail flushing remain unimplemented.
 - GitHub Actions run #119 (`52283727235`, commit `303c83add695601717b6d870de24c29959cddc96`) passed formatting, Rust tests, Clippy, and the full Python DSP test suite after the latency changes.
 - The full stereo reference chain is now validated for software orchestration, state continuity, reset behavior, output frame count, and finite output. It is still not validated for end-to-end fidelity, alias rejection, THD+N, SNR, in-band noise, or real-time operation.
+
+
+### End-to-end coherent-tone measurement harness (2026-12-28)
+- Added `tools/measure_end_to_end.py` to drive deterministic coherent stereo tones through the full experimental BDS4/BDS8 reference chain and report fundamental gain, THD+N, residual RMS, DC offset, output RMS/peak, overload counts, modulator state peaks, and reported FIR latency.
+- The default measurement matrix tests BDS4 at 44.1 kHz and BDS8 at 48 kHz, with low-, mid-, and high-band coherent tones including a tone near the configured passband edge. Left/right phases differ to help expose channel-state asymmetry.
+- Added `tools/test_end_to_end_spectral.py` for finite-output spectral measurement smoke coverage on both profiles. No THD+N pass threshold was invented for an unvalidated modulator.
+- Documented methodology and interpretation limits in `docs/END_TO_END_MEASUREMENT.md`.
+- Added the coherent-tone measurement matrix to GitHub Actions after the deterministic DSP baseline.
+- Important: these measurements are characterization only. FIR latency is not compensated, startup settling is not proven by the default discard, and no independent analyzer or standardized THD+N bandwidth/weighting is used. Results must not be presented as production codec quality.
