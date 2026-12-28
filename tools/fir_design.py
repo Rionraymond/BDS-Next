@@ -104,31 +104,41 @@ def design_interpolator_for_rate(osr: int, input_sample_rate: int,
                                  source_cutoff_hz: float | None = None,
                                  transition_hz: float | None = None,
                                  attenuation_db: float = 80.0) -> FirCandidate:
-    """Design against actual source bandwidth; never assumes a 20 kHz cap.
+    """Design an interpolation anti-imaging FIR for the actual source band.
 
-    If source_cutoff_hz is omitted, the full source Nyquist band is preserved.
-    An explicit cutoff can describe a known source/mastering bandwidth.
-    Transition width defaults to 10% of source Nyquist and begins at the
-    requested cutoff. The upper stop edge must remain below output Nyquist.
+    A finite filter must transition before the first interpolation image,
+    which begins at the source Nyquist boundary. Without a declared cutoff,
+    reserve up to 10% of Nyquist for this transition while retaining 20 kHz
+    at 44.1 kHz and above whenever the Nyquist margin permits it.
     """
     if not isinstance(input_sample_rate, int) or input_sample_rate <= 0:
         raise ValueError("input sample rate must be a positive integer")
-    nyquist=input_sample_rate/2.0
-    cutoff=nyquist if source_cutoff_hz is None else float(source_cutoff_hz)
-    transition=nyquist*0.10 if transition_hz is None else float(transition_hz)
-    if not math.isfinite(cutoff) or not 0 < cutoff <= nyquist:
-        raise ValueError("source cutoff must be within (0, input Nyquist]")
+    nyquist = input_sample_rate / 2.0
+    if source_cutoff_hz is None:
+        if transition_hz is None:
+            transition = min(nyquist * 0.10, max(0.0, nyquist - 20000.0))
+            if transition == 0.0:
+                transition = nyquist * 0.10
+        else:
+            transition = float(transition_hz)
+        cutoff = nyquist - transition
+    else:
+        cutoff = float(source_cutoff_hz)
+        available = nyquist - cutoff
+        transition = (min(nyquist * 0.10, available)
+                      if transition_hz is None else float(transition_hz))
+    if not math.isfinite(cutoff) or not 0 < cutoff < nyquist:
+        raise ValueError("source passband cutoff must be below input Nyquist")
     if not math.isfinite(transition) or transition <= 0:
         raise ValueError("transition width must be finite and positive")
-    stop=cutoff+transition
-    output_nyquist=input_sample_rate*osr/2.0
-    if stop >= output_nyquist:
-        raise ValueError("cutoff plus transition must be below output Nyquist")
-    candidate=design_interpolator(osr,attenuation_db,
-        cutoff/nyquist,stop/nyquist)
+    stop = cutoff + transition
+    if stop > nyquist + 1e-9:
+        raise ValueError("anti-imaging transition must end at or below input Nyquist")
+    candidate = design_interpolator(osr, attenuation_db,
+                                    cutoff / nyquist, stop / nyquist)
     return FirCandidate(**{**candidate.__dict__,
-        "input_sample_rate":input_sample_rate,
-        "source_cutoff_hz":cutoff,"transition_hz":transition})
+        "input_sample_rate": input_sample_rate,
+        "source_cutoff_hz": cutoff, "transition_hz": transition})
 
 if __name__=="__main__":
     for factor,rate in ((32,44100),(32,96000),(64,48000),(64,192000),(64,384000)):
