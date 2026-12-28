@@ -16,6 +16,11 @@ class FirDesignTests(unittest.TestCase):
             c=design_interpolator(osr,attenuation_db=60)
             self.assertGreaterEqual(c.stopband_attenuation_db,55)
             self.assertLess(c.passband_ripple_db,0.1)
+    def test_default_candidate_meets_dense_80db_response_check(self):
+        for osr in (32,64):
+            c=design_interpolator(osr)
+            self.assertGreaterEqual(c.stopband_attenuation_db,79.5)
+            self.assertLess(c.passband_ripple_db,0.01)
     def test_rejects_invalid_design_parameters(self):
         for args in ((16,), (32,20), (32,80,0.9,0.8), (32,80,0,1.1)):
             with self.assertRaises(ValueError): design_interpolator(*args)
