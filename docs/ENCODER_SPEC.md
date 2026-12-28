@@ -42,7 +42,7 @@ Use rational resampling and a documented filter. The nominal ratio is 10/147. Re
 - Define independent validated DSP configurations for OSR32 and OSR64.
 - Analyze modulator stability, overload, idle tones, noise shaping, and quantizer behavior at every supported rate/profile.
 - Preserve stereo channel independence and deterministic frame/channel/phase ordering.
-- Keep floating-point scaling, headroom, and clipping policy explicit.
+- Keep floating-point scaling, headroom, and clipping policy explicit. Current Rust source PCM is validated in [-1,1]; internal FIR overshoot up to magnitude 2 is passed to the ternary modulator without clipping. This transient allowance and the overload counters are experimental, not a final headroom policy.
 - Diagnostics are optional JSON metadata; avoid bloating normal files with implementation-specific debug data.
 
 ## 5. Stateful streaming API
@@ -55,7 +55,7 @@ Each profile requires:
 - deterministic golden vectors;
 - chunked-versus-contiguous DSP equivalence;
 - payload geometry, Radix-3 range, and neutral-padding checks;
-- long-duration stability and overload tests;
+- long-duration stability and overload tests, including full-scale inter-sample overshoot and output telemetry;
 - silence, DC, tones, chirps, multitone, impulse, and near-full-scale tests;
 - spectral/noise analysis;
 - decoder reconstruction and round-trip measurements;

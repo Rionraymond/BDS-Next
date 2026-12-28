@@ -9,6 +9,7 @@ Experimental browser UI for encoding stereo PCM WAV to the existing BDS1 v1 .bds
 - Preserves the WAV sample rate and source bit depth in the BDS1 header.
 - Automatic profile: BDS4 for 44.1–96 kHz, otherwise BDS8. The user may explicitly select a profile where valid.
 - Uses 2,048-frame worker blocks and preserves encoder state between calls.
+- Reports left/right modulator overload and near-full-scale counters after encoding; an overload warning does not automatically discard the file.
 - Output is a single contiguous BDS1 v1 payload with CRC32.
 
 Not supported in this build: FLAC, ALAC, mono/multichannel WAV, IEEE-float WAV, WAVE_FORMAT_EXTENSIBLE, RF64, DSD/DSF conversion, playback, and audio-device bit-perfect verification.

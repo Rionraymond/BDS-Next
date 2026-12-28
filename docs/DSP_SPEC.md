@@ -31,8 +31,11 @@ All rate calculations must use checked wide-integer arithmetic. The format has n
 - Preserve ordinary PCM's native sample rate and source bit depth.
 - Keep source rate/depth distinct from encoded PCM rate/depth.
 - Do not silently upsample ordinary PCM.
-- Convert integer and IEEE-float PCM to a documented normalized internal representation.
-- Define NaN/Infinity handling for float input, clipping, headroom, DC handling, and quantizer input scaling explicitly.
+- Convert integer and IEEE-float PCM to a documented normalized internal representation. The current Rust PCM block API accepts finite normalized source samples in [-1, 1].
+- Reject NaN/Infinity and out-of-range source PCM before mutating either channel state.
+- FIR interpolation can produce legitimate inter-sample overshoot. The current modulator accepts finite internal samples up to magnitude 2.0 without clamping; larger values are rejected. This is a transient tolerance, not a validated headroom policy.
+- The legacy clipped_input_count statistic is a near-full-scale counter (magnitude >0.95); it does not mean samples were clipped. overload_count reports modulator state beyond its configured limit. The browser surfaces these counts but does not automatically reject an overloaded file.
+- A complete headroom/DC/overload policy still requires full-scale transient and long-record qualification.
 - Maintain independent channel state and deterministic channel/frame/phase ordering.
 - Use checked arithmetic for frame counts, symbol counts, payload sizes, and offsets.
 
