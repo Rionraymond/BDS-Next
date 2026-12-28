@@ -24,7 +24,10 @@ function fixture({ sampleRate = 2_822_400, sampleCount = 65, blockSize = 4,
   u32(out, blockSize); u32(out, 0);
   out.push(...new TextEncoder().encode("data"));
   u64(out, dataChunkSize);
-  out.push(...new Uint8Array(dataBytes));
+  for (let block = 0; block < blocks; block++) {
+    out.push(...new Uint8Array(blockSize).fill(block + 1));
+    out.push(...new Uint8Array(blockSize).fill(0xa0 + block));
+  }
   return new Uint8Array(out);
 }
 
@@ -66,7 +69,7 @@ test("reads DSF channel blocks in left/right order and excludes final padding", 
   assert.equal(last.validBits, 1);
   assert.equal(first.left.byteLength, 4);
   assert.equal(first.right.byteLength, 4);
-  assert.deepEqual(Array.from(first.left), [0, 0, 0, 0]);
-  assert.deepEqual(Array.from(first.right), [0, 0, 0, 0]);
+  assert.deepEqual(Array.from(first.left), [1, 1, 1, 1]);
+  assert.deepEqual(Array.from(first.right), [0xa0, 0xa0, 0xa0, 0xa0]);
   await assert.rejects(() => readDsfChannelBlockPair(file, info, 3), /out of range/i);
 });
