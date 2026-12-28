@@ -6,6 +6,7 @@
 //! channel-block deinterleaving and quality qualification remain separate work.
 
 use std::f64::consts::PI;
+use std::io::Read;
 
 pub const DSD_RATIO_UP: u64 = 10;
 pub const DSD_RATIO_DOWN: u64 = 147;
@@ -18,6 +19,9 @@ pub enum DsdError {
     InvalidBits,
     CounterOverflow,
     ProcessAfterFlush,
+    InvalidDsf,
+    TruncatedDsf,
+    Io,
 }
 impl std::fmt::Display for DsdError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -28,6 +32,9 @@ impl std::fmt::Display for DsdError {
             Self::InvalidBits => write!(f, "DSD input symbols must be -1 or +1"),
             Self::CounterOverflow => write!(f, "DSD resampler counter overflow"),
             Self::ProcessAfterFlush => write!(f, "cannot process DSD after flush; reset first"),
+            Self::InvalidDsf => write!(f, "invalid or unsupported DSF container"),
+            Self::TruncatedDsf => write!(f, "truncated DSF container data"),
+            Self::Io => write!(f, "DSF input I/O error"),
         }
     }
 }
@@ -353,6 +360,122 @@ impl StereoDsdToPcm {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DsfInfo {
+    pub sample_rate_hz: u32,
+    pub sample_count_per_channel: u64,
+    pub block_size_per_channel: u32,
+    pub channels: u32,
+    pub nominal_pcm_frames: u64,
+}
+
+pub struct DsfReader<R: Read> {
+    input: R,
+    pub info: DsfInfo,
+    remaining_bits: u64,
+    blocks_remaining: u64,
+}
+impl<R: Read> DsfReader<R> {
+    pub fn new(mut input: R) -> Result<Self, DsdError> {
+        let mut header = [0u8; 28];
+        input.read_exact(&mut header).map_err(|_| DsdError::TruncatedDsf)?;
+        if &header[0..4] != b"DSD " || u64le(&header, 4) != 28 {
+            return Err(DsdError::InvalidDsf);
+        }
+        let declared_file_size = u64le(&header, 12);
+        let metadata_pointer = u64le(&header, 20);
+
+        let mut fmt_header = [0u8; 12];
+        input.read_exact(&mut fmt_header).map_err(|_| DsdError::TruncatedDsf)?;
+        if &fmt_header[0..4] != b"fmt " || u64le(&fmt_header, 4) != 52 {
+            return Err(DsdError::InvalidDsf);
+        }
+        let mut fmt = [0u8; 40];
+        input.read_exact(&mut fmt).map_err(|_| DsdError::TruncatedDsf)?;
+        let version = u32le(&fmt, 0);
+        let format_id = u32le(&fmt, 4);
+        let channel_type = u32le(&fmt, 8);
+        let channels = u32le(&fmt, 12);
+        let sample_rate = u32le(&fmt, 16);
+        let bits_per_sample = u32le(&fmt, 20);
+        let sample_count = u64le(&fmt, 24);
+        let block_size = u32le(&fmt, 32);
+        let reserved = u32le(&fmt, 36);
+        if version == 0 || format_id != 0 || channel_type != 2 || channels != 2
+            || bits_per_sample != 1 || sample_count == 0 || block_size == 0 || reserved != 0 {
+            return Err(DsdError::InvalidDsf);
+        }
+        let _ = dsd_rate_mapping(sample_rate)?;
+
+        let mut data_header = [0u8; 12];
+        input.read_exact(&mut data_header).map_err(|_| DsdError::TruncatedDsf)?;
+        if &data_header[0..4] != b"data" {
+            return Err(DsdError::InvalidDsf);
+        }
+        let data_chunk_size = u64le(&data_header, 4);
+        if data_chunk_size < 12 { return Err(DsdError::InvalidDsf); }
+        let bytes_per_channel = sample_count.div_ceil(8);
+        let blocks = bytes_per_channel.div_ceil(block_size as u64);
+        let expected_data_bytes = blocks.checked_mul(block_size as u64)
+            .and_then(|v| v.checked_mul(2)).ok_or(DsdError::CounterOverflow)?;
+        if data_chunk_size - 12 != expected_data_bytes {
+            return Err(DsdError::InvalidDsf);
+        }
+        let data_end = 28u64 + 52 + data_chunk_size;
+        if declared_file_size < data_end
+            || (metadata_pointer != 0 && (metadata_pointer < data_end || metadata_pointer >= declared_file_size)) {
+            return Err(DsdError::InvalidDsf);
+        }
+        let nominal_pcm_frames = sample_count.checked_mul(DSD_RATIO_UP)
+            .ok_or(DsdError::CounterOverflow)?.div_ceil(DSD_RATIO_DOWN);
+        Ok(Self {
+            input,
+            info: DsfInfo {
+                sample_rate_hz: sample_rate,
+                sample_count_per_channel: sample_count,
+                block_size_per_channel: block_size,
+                channels,
+                nominal_pcm_frames,
+            },
+            remaining_bits: sample_count,
+            blocks_remaining: blocks,
+        })
+    }
+
+    /// Read one DSF channel-block pair and return only the declared DSD bits.
+    /// DSF padding bytes/bits in the final block are discarded.
+    pub fn read_next_bits_block(&mut self) -> Result<Option<(Vec<i8>, Vec<i8>)>, DsdError> {
+        if self.remaining_bits == 0 { return Ok(None); }
+        if self.blocks_remaining == 0 { return Err(DsdError::TruncatedDsf); }
+        let block_size = self.info.block_size_per_channel as usize;
+        let mut left_bytes = vec![0u8; block_size];
+        let mut right_bytes = vec![0u8; block_size];
+        self.input.read_exact(&mut left_bytes).map_err(|_| DsdError::TruncatedDsf)?;
+        self.input.read_exact(&mut right_bytes).map_err(|_| DsdError::TruncatedDsf)?;
+        let valid_bits = self.remaining_bits.min((block_size * 8) as u64) as usize;
+        let mut left = Vec::with_capacity(valid_bits);
+        let mut right = Vec::with_capacity(valid_bits);
+        for bit in 0..valid_bits {
+            let byte_index = bit / 8;
+            let shift = bit % 8;
+            left.push(if (left_bytes[byte_index] >> shift) & 1 == 1 { 1 } else { -1 });
+            right.push(if (right_bytes[byte_index] >> shift) & 1 == 1 { 1 } else { -1 });
+        }
+        self.remaining_bits -= valid_bits as u64;
+        self.blocks_remaining -= 1;
+        Ok(Some((left, right)))
+    }
+
+    pub fn into_inner(self) -> R { self.input }
+}
+
+fn u32le(bytes: &[u8], offset: usize) -> u32 {
+    u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap())
+}
+fn u64le(bytes: &[u8], offset: usize) -> u64 {
+    u64::from_le_bytes(bytes[offset..offset + 8].try_into().unwrap())
+}
+
 pub fn unpack_dsf_byte_lsb_first(byte: u8) -> [i8; 8] {
     let mut output = [0i8; 8];
     for (shift, value) in output.iter_mut().enumerate() {
@@ -425,6 +548,43 @@ mod tests {
         assert!(block.left.iter().zip(&block.right).any(|(l, r)| (l + r).abs() < 1e-12));
         let tail = stereo.flush().unwrap();
         assert_eq!(tail.left.len(), tail.right.len());
+    }
+
+    #[test]
+    fn dsf_reader_parses_stereo_blocks_and_discards_padding() {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(b"DSD ");
+        bytes.extend_from_slice(&28u64.to_le_bytes());
+        bytes.extend_from_slice(&100u64.to_le_bytes());
+        bytes.extend_from_slice(&0u64.to_le_bytes());
+        bytes.extend_from_slice(b"fmt ");
+        bytes.extend_from_slice(&52u64.to_le_bytes());
+        bytes.extend_from_slice(&1u32.to_le_bytes());
+        bytes.extend_from_slice(&0u32.to_le_bytes());
+        bytes.extend_from_slice(&2u32.to_le_bytes());
+        bytes.extend_from_slice(&2u32.to_le_bytes());
+        bytes.extend_from_slice(&2_822_400u32.to_le_bytes());
+        bytes.extend_from_slice(&1u32.to_le_bytes());
+        bytes.extend_from_slice(&13u64.to_le_bytes());
+        bytes.extend_from_slice(&4u32.to_le_bytes());
+        bytes.extend_from_slice(&0u32.to_le_bytes());
+        bytes.extend_from_slice(b"data");
+        bytes.extend_from_slice(&20u64.to_le_bytes());
+        // One 4-byte block per channel. Only the first 13 bits are valid.
+        bytes.extend_from_slice(&[0b0000_0001, 0b0000_0001, 0, 0]);
+        bytes.extend_from_slice(&[0b0000_0010, 0b0000_0000, 0, 0]);
+        assert_eq!(bytes.len(), 100);
+
+        let mut reader = DsfReader::new(std::io::Cursor::new(bytes)).unwrap();
+        assert_eq!(reader.info.sample_rate_hz, 2_822_400);
+        assert_eq!(reader.info.sample_count_per_channel, 13);
+        assert_eq!(reader.info.nominal_pcm_frames, 1);
+        let (left, right) = reader.read_next_bits_block().unwrap().unwrap();
+        assert_eq!(left.len(), 13);
+        assert_eq!(right.len(), 13);
+        assert_eq!(&left[..8], &[1, -1, -1, -1, -1, -1, -1, -1]);
+        assert_eq!(&right[..8], &[-1, 1, -1, -1, -1, -1, -1, -1]);
+        assert!(reader.read_next_bits_block().unwrap().is_none());
     }
 
     #[test]
