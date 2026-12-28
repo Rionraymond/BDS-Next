@@ -220,7 +220,7 @@ After each completed roadmap step, update this file with date, commit, implement
 
 ### End-to-end measurement harness added (2026-12-28)
 - Added a coherent-tone measurement runner and smoke tests for both BDS4/44.1 kHz and BDS8/48 kHz. The runner reports gain, THD+N, residual RMS, DC offset, peak/RMS, overloads, state peaks, and estimated FIR latency for low-, mid-, and near-passband tones.
-- Added the measurement stage to GitHub Actions. The first CI run for this addition is still pending at the time of this progress-log update; do not mark it validated until the complete run, including the measurement command, succeeds.
+- Added the measurement stage to GitHub Actions. The first complete run, including the measurement command, subsequently passed as run #122.
 - Updated the roadmap to an approximately 30% milestone-weighted overall estimate. This does not mean 30% production readiness; audio adapters, DSD conversion, Rust/WASM/browser delivery, and release qualification remain unimplemented.
 
 
@@ -230,3 +230,10 @@ After each completed roadmap step, update this file with date, commit, implement
 - FIR-only latency reported by the current chain was 106.96875 source samples for BDS4 and 100.15625 for BDS8. This excludes any independently modeled modulator latency.
 - Results are recorded in `docs/END_TO_END_MEASUREMENT.md`. They are prototype diagnostics only. The residual level is not evidence of high-resolution performance; no standardized measurement bandwidth/weighting or independent analyzer cross-check is in place.
 - Next: characterize in-band residual PSD and idle tones across input levels, then test intermodulation, alias rejection, transients, long-duration stability, and latency/tail handling before revising modulator coefficients.
+
+
+### Residual-band characterization added (2026-12-28)
+- Extended the spectral analyzer with coherent-tone residual partitioning: 20 Hz to source passband cutoff versus above cutoff to Nyquist. The fundamental bin is excluded while harmonics and other residual components remain included.
+- Added regression tests using known in-band and upper-band harmonics to verify correct power partitioning and invalid-range rejection.
+- Extended the end-to-end measurement report to include per-channel in-band and above-cutoff residual RMS and levels relative to the fundamental. This helps distinguish audio-band residual from high-frequency shaped energy; it is not a pure noise-only or standardized measurement.
+- GitHub Actions validation for this residual partition update is pending; do not use its output until the full suite and updated measurement matrix pass.
