@@ -90,12 +90,12 @@ export class BdsRealtimePlayer {
     }
 
     this.context = context;
+    this.generation += 1;
+    this._resetPlaybackCounters();
     this.active = true;
     this.loading = true;
     this.playing = false;
     this.playRequested = true;
-    this.generation += 1;
-    this._resetPlaybackCounters();
     this._emitState();
     const resumePromise = context.resume();
 
