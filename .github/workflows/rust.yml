@@ -43,4 +43,4 @@ jobs:
       - name: Measure experimental raw-symbol frequency and PSD matrix
         run: python3 ../tools/measure_modulator_psd.py
       - name: Measure experimental reconstructed-PCM frequency and level matrix
-        run: python3 ../tools/measure_end_to_end_matrix.py
+        run: python3 ../tools/measure_end_to_end_matrix.py --frames 256 --warmup 256
