@@ -54,7 +54,7 @@ These are design targets, not claims of implemented or validated conversion. DSD
 5. Validate each OSR and sample-rate profile independently.
 6. Treat browser output-device limits separately from codec input support.
 
-See docs/ARCHITECTURE.md, docs/ENCODER_SPEC.md, and docs/DSP_SPEC.md.
+See docs/ARCHITECTURE.md, docs/ENCODER_SPEC.md, and docs/DSP_SPEC.md. Latest diagnostic results and release gates are recorded in [the 2026-12-28 validation snapshot](docs/VALIDATION_SNAPSHOT_2026-12-28.md).
 
 ## License
 
