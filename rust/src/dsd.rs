@@ -191,6 +191,16 @@ impl DsdToPcm {
         self.flushed = false;
     }
 
+    /// Causal FIR group delay expressed in output PCM frames. The current
+    /// stream API reports this latency; it does not yet compensate it.
+    pub fn group_delay_output_frames(&self) -> f64 {
+        self.filter.group_delay_intermediate_samples / DSD_RATIO_DOWN as f64
+    }
+
+    /// Number of PCM samples emitted before finite-stream FIR tail flushing.
+    pub fn output_samples_emitted(&self) -> u64 { self.next_output_index }
+
+
     pub fn process_bits(&mut self, bits: &[i8]) -> Result<DsdPcmBlock, DsdError> {
         if self.flushed { return Err(DsdError::ProcessAfterFlush); }
         if bits.iter().any(|v| !matches!(v, -1 | 1)) { return Err(DsdError::InvalidBits); }

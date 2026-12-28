@@ -12,6 +12,8 @@
 - Independent left/right stereo DSP states and deterministic frame → left phases → right phases ordering.
 - FIR reconstruction/decimation and finite-stream tail flushing.
 - Stateful PCM stereo to BDS1 encoder API with declared frame-count validation.
+- Experimental DSD 10/147 rational low-pass resampler with DSF LSB-first byte unpacking and independent stereo contexts.
+- Minimal wasm-bindgen API exposing bounded PCM blocks and BDS1 finalization.
 - Tests for chunk continuity, stereo independence, filter design, flush, radix-3 packing, file parsing, CRC and stream reading.
 
 These are implementation milestones, not audio-quality certification. Current measured low-level tracking and distortion remain far from the desired high-resolution target.
@@ -28,8 +30,8 @@ These are implementation milestones, not audio-quality certification. Current me
 1. Correct low-level tracking, noise floor, idle behavior, THD+N and BDS8 tracking.
 2. Expand independent measurements: stereo crosstalk, channel balance, passband response, true peak, silence/DC, long broadband records and source-rate extremes.
 3. Establish Python/Rust golden-vector parity for FIR taps, interpolated samples, symbols, reconstruction, flush tails and packed bytes.
-4. Implement DSD/DSF decoding and rational 10/147 low-pass resampling for DSD64/128/256/512 to 192/384/768/1536 kHz.
-5. Expose the qualified Rust core through WebAssembly and run browser-target tests.
+4. Complete DSD/DSF import: implement DSF parsing/deinterleaving, fractional-delay compensation, exact duration trimming, metadata provenance, and full-rate quality tests. The low-level rational 10/147 resampler is implemented but not yet an end-to-end importer.
+5. Finish WebAssembly packaging and browser-target tests. The wasm-bindgen API and target compile check exist; browser bundle validation is still being repaired.
 6. Build browser workers, bounded streaming, file input/output, progress/cancellation, output-rate reporting and AudioWorklet playback.
 7. Validate legacy BDS1 fixtures and cross-reader interoperability. Complete objective and listening tests before quality or bit-perfect claims.
 

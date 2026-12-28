@@ -7,6 +7,8 @@
 - rust/src/modulator.rs: stateful ternary error-feedback primitive, state statistics, five-trit radix-3 conversion, and incremental TernaryPacker.
 - rust/src/dsp.rs: source-rate-aware Kaiser FIR design, polyphase interpolation, independent stereo channel encoders, FIR reconstruction/decimation, and finite-stream flush.
 - rust/src/encoder.rs: stateful stereo PCM block API that packs symbols and writes the existing BDS1 v1 .bds container.
+- rust/src/dsd.rs: experimental 10/147 DSD-to-PCM rational resampler, filter design, DSF LSB-first byte unpacking, and independent stereo contexts.
+- rust/src/wasm_api.rs: wasm-bindgen wrapper for bounded PCM blocks and final .bds bytes.
 - rust/src/lib.rs: existing BDS1 v1 parser, writer, and bounded sequential reader.
 
 ## Processing order
@@ -43,6 +45,6 @@ The design target is not equivalent to measured end-to-end response. The modulat
 - Coefficients are experimental and measured low-level reconstructed-PCM quality is poor.
 - Exact Python/Rust golden-vector parity is still needed across sample rates, cutoffs and signal classes.
 - Real-time operation and memory bounds for long/high-rate input are not yet qualified.
-- DSD/DSF decoding and rational 10/147 conversion are not implemented.
+- The low-level DSD 10/147 resampler exists, but DSF parsing/deinterleaving, delay compensation and exact output-duration trimming are not implemented.
 - WASM bindings, browser workers, AudioWorklet playback and browser output verification are not implemented.
 - No lossless, transparent or bit-perfect claim is warranted.
