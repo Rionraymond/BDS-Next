@@ -16,6 +16,7 @@ pub enum DecoderError {
     FrameCountMismatch,
     AlreadyFinished,
     FilterMetadataMismatch,
+    PayloadSizeMismatch,
 }
 impl std::fmt::Display for DecoderError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -29,6 +30,7 @@ impl std::fmt::Display for DecoderError {
             Self::FrameCountMismatch => write!(f, "BDS decoder did not emit the declared PCM frame count"),
             Self::AlreadyFinished => write!(f, "BDS decoder input is already finalized"),
             Self::FilterMetadataMismatch => write!(f, "BDS interpolator filter metadata is missing or inconsistent"),
+            Self::PayloadSizeMismatch => write!(f, "BDS payload byte count does not match the declared header size"),
         }
     }
 }
@@ -56,6 +58,182 @@ pub struct StereoPcmFile {
 /// Reads a BDS1 payload incrementally, unpacks frame/channel/phase symbols,
 /// reconstructs independent channels, flushes the FIR tail, and trims its
 /// startup delay to return exactly the header's declared PCM frame count.
+
+/// Incremental decoder core for environments (such as WebAssembly workers) that
+/// supply BDS1 header, metadata, and payload blocks separately.
+pub struct BdsBlockDecoder {
+    pub header: Header,
+    pub metadata: Value,
+    unpacker: TernaryUnpacker,
+    left_reconstructor: TernaryReconstructor,
+    right_reconstructor: TernaryReconstructor,
+    symbol_buffer: Vec<i8>,
+    frame_symbols: usize,
+    delay_remaining: usize,
+    frames_emitted: u64,
+    payload_bytes_received: u64,
+    crc_state: u32,
+    finished: bool,
+}
+impl BdsBlockDecoder {
+    pub fn new(header_bytes: &[u8], metadata_bytes: &[u8]) -> Result<Self, DecoderError> {
+        if header_bytes.len() != crate::HEADER_SIZE {
+            return Err(DecoderError::Container(ContainerError::Truncated("BDS1 header")));
+        }
+        let metadata_size = u32::from_le_bytes(header_bytes[40..44].try_into()
+            .map_err(|_| DecoderError::Container(ContainerError::Truncated("BDS1 metadata size")))?);
+        let payload_size = u64::from_le_bytes(header_bytes[28..36].try_into()
+            .map_err(|_| DecoderError::Container(ContainerError::Truncated("BDS1 payload size")))?);
+        if metadata_bytes.len() != metadata_size as usize {
+            return Err(DecoderError::Container(ContainerError::Invalid("BDS1 metadata byte count")));
+        }
+        let total_size = (crate::HEADER_SIZE as u64)
+            .checked_add(metadata_size as u64)
+            .and_then(|value| value.checked_add(payload_size))
+            .ok_or(DecoderError::FrameCountMismatch)?;
+        let total_size = usize::try_from(total_size).map_err(|_| DecoderError::FrameCountMismatch)?;
+        let header = Header::parse(header_bytes, total_size)?;
+        let metadata: Value = serde_json::from_slice(metadata_bytes)
+            .map_err(|_| DecoderError::Container(ContainerError::Invalid("BDS1 JSON metadata")))?;
+        crate::validate_metadata(&header, &metadata)?;
+        let osr = header.osr as usize;
+        let design = decoder_filter_design(osr, header.sample_rate, &metadata)?;
+        let delay_symbols_f = design.group_delay_output_samples;
+        if !delay_symbols_f.is_finite() || delay_symbols_f < 0.0 || delay_symbols_f.fract() != 0.0 {
+            return Err(DecoderError::DelayNotFrameAligned);
+        }
+        let delay_symbols = delay_symbols_f as usize;
+        if !delay_symbols.is_multiple_of(osr) { return Err(DecoderError::DelayNotFrameAligned); }
+        Ok(Self {
+            unpacker: TernaryUnpacker::new(header.symbol_count())?,
+            left_reconstructor: TernaryReconstructor::new(&design)?,
+            right_reconstructor: TernaryReconstructor::new(&design)?,
+            symbol_buffer: Vec::new(),
+            frame_symbols: osr.checked_mul(2).ok_or(DecoderError::FrameCountMismatch)?,
+            delay_remaining: delay_symbols / osr,
+            frames_emitted: 0,
+            payload_bytes_received: 0,
+            crc_state: 0xffff_ffff,
+            finished: false,
+            header, metadata,
+        })
+    }
+
+    pub fn payload_bytes_received(&self) -> u64 { self.payload_bytes_received }
+    pub fn frames_emitted(&self) -> u64 { self.frames_emitted }
+
+    pub fn process_payload_chunk(&mut self, bytes: &[u8]) -> Result<StereoPcmBlock, DecoderError> {
+        if self.finished { return Err(DecoderError::AlreadyFinished); }
+        let next = self.payload_bytes_received.checked_add(bytes.len() as u64)
+            .ok_or(DecoderError::PayloadSizeMismatch)?;
+        if next > self.header.payload_size { return Err(DecoderError::PayloadSizeMismatch); }
+        self.crc_state = crc32_update(self.crc_state, bytes);
+        self.payload_bytes_received = next;
+        let symbols = self.unpacker.push(bytes)?;
+        self.process_symbols(symbols)
+    }
+
+    pub fn finish(&mut self) -> Result<StereoPcmBlock, DecoderError> {
+        if self.finished { return Ok(StereoPcmBlock { left: Vec::new(), right: Vec::new() }); }
+        if self.payload_bytes_received != self.header.payload_size {
+            return Err(DecoderError::PayloadSizeMismatch);
+        }
+        self.unpacker.finish()?;
+        if !self.symbol_buffer.is_empty() { return Err(DecoderError::SymbolFrameMismatch); }
+        if !self.crc_state != self.header.payload_crc32 {
+            return Err(DecoderError::Container(ContainerError::Checksum("BDS1 payload CRC32")));
+        }
+        let left = self.left_reconstructor.flush()?.samples;
+        let right = self.right_reconstructor.flush()?.samples;
+        let block = self.emit_reconstructed(left, right)?;
+        if self.frames_emitted != self.header.frame_count {
+            return Err(DecoderError::FrameCountMismatch);
+        }
+        self.finished = true;
+        Ok(block)
+    }
+
+    fn process_symbols(&mut self, symbols: Vec<i8>) -> Result<StereoPcmBlock, DecoderError> {
+        self.symbol_buffer.extend(symbols);
+        let complete_symbols = (self.symbol_buffer.len() / self.frame_symbols) * self.frame_symbols;
+        if complete_symbols == 0 {
+            return Ok(StereoPcmBlock { left: Vec::new(), right: Vec::new() });
+        }
+        let complete_frames = complete_symbols / self.frame_symbols;
+        let channel_symbols = self.frame_symbols / 2;
+        let mut left_symbols = Vec::with_capacity(complete_frames * channel_symbols);
+        let mut right_symbols = Vec::with_capacity(complete_frames * channel_symbols);
+        for frame in self.symbol_buffer[..complete_symbols].chunks_exact(self.frame_symbols) {
+            left_symbols.extend_from_slice(&frame[..channel_symbols]);
+            right_symbols.extend_from_slice(&frame[channel_symbols..]);
+        }
+        self.symbol_buffer.drain(..complete_symbols);
+        let left = self.left_reconstructor.process(&left_symbols)?.samples;
+        let right = self.right_reconstructor.process(&right_symbols)?.samples;
+        self.emit_reconstructed(left, right)
+    }
+
+    fn emit_reconstructed(
+        &mut self, left: Vec<f64>, right: Vec<f64>,
+    ) -> Result<StereoPcmBlock, DecoderError> {
+        if left.len() != right.len() { return Err(DecoderError::FrameCountMismatch); }
+        let drop = self.delay_remaining.min(left.len());
+        self.delay_remaining -= drop;
+        let remaining = self.header.frame_count.checked_sub(self.frames_emitted)
+            .ok_or(DecoderError::FrameCountMismatch)?;
+        let remaining = usize::try_from(remaining).map_err(|_| DecoderError::FrameCountMismatch)?;
+        let available = left.len() - drop;
+        let take = available.min(remaining);
+        let out_left = left[drop..drop + take].to_vec();
+        let out_right = right[drop..drop + take].to_vec();
+        self.frames_emitted = self.frames_emitted.checked_add(take as u64)
+            .ok_or(DecoderError::FrameCountMismatch)?;
+        Ok(StereoPcmBlock { left: out_left, right: out_right })
+    }
+}
+
+fn crc32_update(mut crc: u32, bytes: &[u8]) -> u32 {
+    for &byte in bytes {
+        crc ^= byte as u32;
+        for _ in 0..8 {
+            let mask = 0u32.wrapping_sub(crc & 1);
+            crc = (crc >> 1) ^ (0xedb8_8320 & mask);
+        }
+    }
+    crc
+}
+
+fn decoder_filter_design(
+    osr: usize, sample_rate: u32, metadata: &Value,
+) -> Result<crate::dsp::FirDesign, DecoderError> {
+    if let Some(filter) = metadata.get("interpolator_filter") {
+        if filter.get("design").and_then(Value::as_str) != Some("kaiser-windowed-sinc")
+            || filter.get("revision").and_then(Value::as_u64) != Some(2) {
+            return Err(DecoderError::FilterMetadataMismatch);
+        }
+        let cutoff = filter.get("source_cutoff_hz").and_then(Value::as_f64)
+            .ok_or(DecoderError::FilterMetadataMismatch)?;
+        let transition = filter.get("transition_hz").and_then(Value::as_f64)
+            .ok_or(DecoderError::FilterMetadataMismatch)?;
+        let attenuation = filter.get("attenuation_target_db").and_then(Value::as_f64)
+            .ok_or(DecoderError::FilterMetadataMismatch)?;
+        let design = design_interpolator_for_rate(
+            osr, sample_rate, Some(cutoff), Some(transition), attenuation,
+        )?;
+        let tap_count = filter.get("tap_count").and_then(Value::as_u64)
+            .ok_or(DecoderError::FilterMetadataMismatch)?;
+        let group_delay = filter.get("group_delay_output_samples").and_then(Value::as_f64)
+            .ok_or(DecoderError::FilterMetadataMismatch)?;
+        if tap_count != design.taps.len() as u64
+            || (group_delay - design.group_delay_output_samples).abs() > 1e-9 {
+            return Err(DecoderError::FilterMetadataMismatch);
+        }
+        Ok(design)
+    } else {
+        Ok(design_interpolator_for_rate(osr, sample_rate, None, None, 80.0)?)
+    }
+}
+
 pub struct BdsStreamDecoder<R: Read + Seek> {
     reader: Option<BdsStreamReader<R>>,
     pub header: Header,
@@ -305,4 +483,49 @@ mod tests {
             .zip(&expected_right[reference_start..reference_start + compare_frames])
             .all(|(a,b)| (a-b).abs() < 1e-12));
     }
+    #[test]
+    fn block_decoder_matches_stream_reader_for_arbitrary_payload_chunks() {
+        let (bytes, _, _) = encoded(Profile::Bds8, 48_000, 257);
+        let metadata_size = u32::from_le_bytes(bytes[40..44].try_into().unwrap()) as usize;
+        let metadata_start = crate::HEADER_SIZE;
+        let payload_start = metadata_start + metadata_size;
+        let mut block_decoder = BdsBlockDecoder::new(
+            &bytes[..crate::HEADER_SIZE], &bytes[metadata_start..payload_start],
+        ).unwrap();
+        let mut left = Vec::new();
+        let mut right = Vec::new();
+        for chunk in bytes[payload_start..].chunks(13) {
+            let block = block_decoder.process_payload_chunk(chunk).unwrap();
+            left.extend(block.left);
+            right.extend(block.right);
+        }
+        let tail = block_decoder.finish().unwrap();
+        left.extend(tail.left);
+        right.extend(tail.right);
+        let stream = BdsStreamDecoder::new(Cursor::new(bytes)).unwrap().decode_all().unwrap();
+        assert_eq!(left, stream.left);
+        assert_eq!(right, stream.right);
+        assert_eq!(block_decoder.frames_emitted(), 257);
+    }
+
+    #[test]
+    fn block_decoder_checks_payload_crc_and_declared_size() {
+        let (bytes, _, _) = encoded(Profile::Bds4, 44_100, 257);
+        let metadata_size = u32::from_le_bytes(bytes[40..44].try_into().unwrap()) as usize;
+        let metadata_start = crate::HEADER_SIZE;
+        let payload_start = metadata_start + metadata_size;
+        let mut decoder = BdsBlockDecoder::new(
+            &bytes[..crate::HEADER_SIZE], &bytes[metadata_start..payload_start],
+        ).unwrap();
+        let mut payload = bytes[payload_start..].to_vec();
+        payload[0] ^= 1;
+        for chunk in payload.chunks(29) {
+            decoder.process_payload_chunk(chunk).unwrap();
+        }
+        assert!(matches!(
+            decoder.finish(),
+            Err(DecoderError::Container(ContainerError::Checksum(_)))
+        ));
+    }
+
 }

@@ -91,7 +91,7 @@ fn validate_payload(payload:&[u8],symbol_count:u64)->Result<(),Error>{
     Ok(())
 }
 
-fn validate_metadata(header:&Header,metadata:&Value)->Result<(),Error>{
+pub(crate) fn validate_metadata(header:&Header,metadata:&Value)->Result<(),Error>{
     if !metadata.is_object(){return Err(Error::Invalid("BDS1 metadata must be a JSON object"));}
     if let Some(value)=metadata.get("osr"){if value.as_u64()!=Some(header.osr as u64){return Err(Error::Invalid("BDS1 metadata OSR does not match header"));}}
     if let Some(value)=metadata.get("profile"){let expected=match header.profile(){Profile::Bds4=>"BDS4",Profile::Bds8=>"BDS8"};if value.as_str()!=Some(expected){return Err(Error::Invalid("BDS1 metadata profile does not match header"));}}
