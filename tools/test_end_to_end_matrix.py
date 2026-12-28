@@ -7,20 +7,25 @@ import unittest
 from measure_end_to_end_matrix import build_cases
 from measure_end_to_end import run_case
 from end_to_end_reference import StereoEndToEndReference
+from modulator_candidate import BDS8_EF2_LEAK_099
 
 
 class EndToEndMatrixTests(unittest.TestCase):
     def test_matrix_geometry_is_complete(self):
         cases = build_cases(1024, 512)
-        self.assertEqual(len(cases), 40)
+        self.assertEqual(len(cases), 60)
         self.assertEqual(sum(item["profile"] == "BDS4" for item in cases), 20)
-        self.assertEqual(sum(item["profile"] == "BDS8" for item in cases), 20)
+        self.assertEqual(sum(item["profile"] == "BDS8" for item in cases), 40)
+        self.assertEqual(sum(item["config_override"] == BDS8_EF2_LEAK_099 for item in cases), 20)
         self.assertEqual({item["amplitude"] for item in cases},
                          {0.001, 0.01, 0.05, 0.25})
 
     def test_reconstructed_measurements_are_finite_for_both_profiles(self):
-        for profile, rate in (("BDS4", 44100), ("BDS8", 48000)):
-            result = run_case(profile, rate, 7, 0.05, 32, 64)
+        for profile, rate, candidate in (("BDS4", 44100, None),
+                                         ("BDS8", 48000, None),
+                                         ("BDS8", 48000, BDS8_EF2_LEAK_099)):
+            result = run_case(profile, rate, 7, 0.05, 32, 64,
+                              config_override=candidate)
             for channel in ("left", "right"):
                 for key in ("gain_db", "thdn_db", "residual_rms",
                             "in_band_residual_db_relative_to_fundamental",

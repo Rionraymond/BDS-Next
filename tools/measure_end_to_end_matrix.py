@@ -5,10 +5,12 @@ import argparse
 import json
 
 from measure_end_to_end import run_case
+from modulator_candidate import BDS8_EF2_LEAK_099
 
 FREQUENCY_FRACTIONS_OF_NYQUIST = (0.05, 0.25, 0.50, 0.75, 0.90)
 AMPLITUDES = (0.001, 0.01, 0.05, 0.25)
-PROFILES = (("BDS4", 44100), ("BDS8", 48000))
+PROFILES = (("BDS4", 44100, None), ("BDS8", 48000, None),
+            ("BDS8", 48000, BDS8_EF2_LEAK_099))
 
 
 def build_cases(analysis_frames: int, warmup_frames: int) -> list[dict]:
@@ -24,12 +26,13 @@ def build_cases(analysis_frames: int, warmup_frames: int) -> list[dict]:
         {
             "profile": profile,
             "rate": rate,
+            "config_override": candidate,
             "tone_bin": tone_bin,
             "amplitude": amplitude,
             "analysis_frames": analysis_frames,
             "warmup_frames": warmup_frames,
         }
-        for profile, rate in PROFILES
+        for profile, rate, candidate in PROFILES
         for tone_bin in bins
         for amplitude in AMPLITUDES
     ]
@@ -38,7 +41,8 @@ def build_cases(analysis_frames: int, warmup_frames: int) -> list[dict]:
 def run_matrix(analysis_frames: int = 1024, warmup_frames: int = 512) -> dict:
     cases = [
         run_case(item["profile"], item["rate"], item["tone_bin"],
-                 item["amplitude"], item["analysis_frames"], item["warmup_frames"])
+                 item["amplitude"], item["analysis_frames"], item["warmup_frames"],
+                 config_override=item["config_override"])
         for item in build_cases(analysis_frames, warmup_frames)
     ]
     return {
