@@ -44,6 +44,9 @@ jobs:
       - name: Build browser application
         working-directory: web
         run: npm install --no-audit --no-fund && npm run build
+      - name: Run WebAssembly BDS1 smoke test
+        working-directory: web
+        run: node test/wasm-smoke.mjs
       - name: Test deterministic DSP stimulus generators
         run: python3 -m unittest discover -s ../tools -p 'test_*.py' -v
       - name: Run reference DSP baseline matrix
