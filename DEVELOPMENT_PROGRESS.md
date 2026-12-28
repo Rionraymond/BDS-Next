@@ -19,6 +19,7 @@
 - Frame → left phases → right phases symbol order.
 - FIR reconstruction/decimation and finite-stream flush.
 - Stateful stereo PCM block encoder plus a bounded streaming encoder that emits payload chunks without retaining the complete .bds file.
+- Mirrored contiguous FIR history buffers remove per-frame history shifting and per-tap modulo indexing in the Rust interpolator/reconstructor; golden-vector and direct-convolution parity tests remain passing.
 - Golden-vector checks for modulator symbols and FIR taps, direct convolution checks for interpolation/reconstruction, block-boundary invariance, and BDS1 parser/stream-reader round trip.
 
 ### DSD/DSF research path
