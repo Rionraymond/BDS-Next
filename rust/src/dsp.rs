@@ -482,6 +482,31 @@ mod tests {
     }
 
     #[test]
+    fn polyphase_interpolator_matches_direct_zero_stuff_convolution() {
+        let design = design_interpolator_for_rate(32, 44_100, None, None, 80.0).unwrap();
+        let input = tone(9, 0.17, 2);
+        let mut interpolator = PolyphaseInterpolator::new(&design.taps, 32).unwrap();
+        let actual = interpolator.process(&input).unwrap();
+        let mut expected = Vec::new();
+        for frame in 0..input.len() {
+            for phase in 0..32 {
+                let mut sum = 0.0;
+                for source_frame in 0..=frame {
+                    let tap_index = (frame - source_frame) * 32 + phase;
+                    if tap_index < design.taps.len() {
+                        sum += design.taps[tap_index] * input[source_frame];
+                    }
+                }
+                expected.push(sum);
+            }
+        }
+        assert_eq!(actual.len(), expected.len());
+        for (a, e) in actual.iter().zip(expected.iter()) {
+            assert!((a - e).abs() < 1e-12, "polyphase/direct mismatch: {a} vs {e}");
+        }
+    }
+
+    #[test]
     fn reconstructor_chunking_and_flush_are_deterministic() {
         let design = design_interpolator_for_rate(64, 48_000, None, None, 80.0).unwrap();
         let symbols: Vec<i8> = (0..64*24).map(|i| if i%3==0 {1} else if i%3==1 {-1} else {0}).collect();
@@ -536,6 +561,10 @@ mod tests {
         assert_eq!(symbols, a.interleaved_symbols);
         assert_eq!(pcm_l, a.left_pcm);
         assert_eq!(pcm_r, a.right_pcm);
+        let whole_tail = whole.flush().unwrap();
+        let chunked_tail = chunked.flush().unwrap();
+        assert_eq!(chunked_tail.left_pcm, whole_tail.left_pcm);
+        assert_eq!(chunked_tail.right_pcm, whole_tail.right_pcm);
     }
 
     #[test]

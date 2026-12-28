@@ -155,6 +155,13 @@ mod tests {
         assert_eq!(parsed.metadata["osr"], 32);
         assert_eq!(parsed.payload.len() as u64, parsed.header.payload_size);
 
+        let mut whole_encoder = BdsEncoder::new(
+            Profile::Bds4, 44_100, 24, frames as u64,
+            serde_json::json!({"source":{"kind":"pcm","sample_rate":44_100}}),
+        ).unwrap();
+        whole_encoder.process(&left, &right).unwrap();
+        assert_eq!(whole_encoder.finalize().unwrap(), bytes);
+
         let mut reader = BdsStreamReader::new(Cursor::new(bytes)).unwrap();
         let mut chunk = [0u8; 257];
         while reader.read_payload_chunk(&mut chunk).unwrap() > 0 {}
