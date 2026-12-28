@@ -43,7 +43,9 @@ export function encodePcmBlock(interleaved, bitDepth) {
   const maximum = scale - 1;
   const minimum = -scale;
   for (let i = 0; i < interleaved.length; i++) {
-    const sample = Math.max(-1, Math.min(1, Number(interleaved[i])));
+    const rawSample = Number(interleaved[i]);
+    if (!Number.isFinite(rawSample)) throw new Error("Decoder produced a non-finite PCM sample.");
+    const sample = Math.max(-1, Math.min(1, rawSample));
     let value = sample < 0
       ? Math.ceil(sample * scale - 0.5)
       : Math.floor(sample * scale + 0.5);

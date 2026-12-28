@@ -24,3 +24,7 @@ test("quantizes and clamps interleaved stereo samples to signed PCM", () => {
   const pcm24 = encodePcmBlock(new Float64Array([-1, 1]), 24);
   assert.deepEqual(Array.from(pcm24), [0, 0, 128, 255, 255, 127]);
 });
+
+test("rejects non-finite decoded samples instead of silently writing zeros", () => {
+  assert.throws(() => encodePcmBlock(new Float64Array([Number.NaN, 0]), 16), /non-finite/i);
+});
