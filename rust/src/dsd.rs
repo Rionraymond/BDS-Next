@@ -719,8 +719,9 @@ mod tests {
         assert!(aligned.iter().all(|v| v.is_finite()));
         // A finite constant stream has legitimate start/end transients from
         // zero extension. Its interior must converge to unity after alignment.
-        for sample in &aligned[100..aligned.len() - 100] {
-            assert!((*sample - 1.0).abs() < 1e-5);
+        for (index, sample) in aligned[100..aligned.len() - 100].iter().enumerate() {
+            assert!((*sample - 1.0).abs() < 1e-5,
+                "settled sample {} is {}", index + 100, sample);
         }
     }
 
