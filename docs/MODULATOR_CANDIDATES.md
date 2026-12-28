@@ -13,7 +13,7 @@ production interpolation path and cannot validate audio-band fidelity.
 The output alphabet is exactly {-1, 0, +1}. Each channel must eventually own
 independent state. The Python prototype exposes a persistent per-channel context. Its loop-filter
 state survives calls/chunk boundaries; peak-state and overload diagnostics are
-cumulative, while symbol distributions describe each returned chunk. It does not pack symbols, write BDSN, or
+cumulative, while symbol distributions describe each returned chunk. It does not pack symbols, write BDS1 .bds, or
 reconstruct audio.
 
 ## Candidate topologies
@@ -73,4 +73,4 @@ The current model does **not** yet establish:
 ### FIR-to-modulator reference pipeline (2026-12-28)
 - Added `tools/modulator_pipeline_reference.py` to connect the independently designed OSR32/OSR64 polyphase FIR candidates to the persistent ternary modulator context.
 - Added tests for both-profile symbol counts/alphabet, selected coherent-tone overload behavior, exact contiguous-versus-irregular-chunk equivalence, and reset reproducibility.
-- This is the first executable interpolation-to-modulation chain in the repository, but it remains an experimental one-channel Python reference. It does not yet pack BDSN, implement stereo orchestration, decode/reconstruct, or establish in-band noise/frequency-response performance.
+- This is the first executable interpolation-to-modulation chain in the repository, but it remains an experimental one-channel Python reference. It does not yet pack BDS1 .bds, implement stereo orchestration, decode/reconstruct, or establish in-band noise/frequency-response performance.
