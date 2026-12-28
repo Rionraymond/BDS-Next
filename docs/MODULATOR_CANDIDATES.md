@@ -69,3 +69,8 @@ The current model does **not** yet establish:
    encoder-decoder response, including 20 kHz at 44.1 kHz.
 6. Only then consider porting a selected design to Rust. Do not freeze these
    experimental coefficients or advertise fidelity based on these tests.
+
+### FIR-to-modulator reference pipeline (2026-12-28)
+- Added `tools/modulator_pipeline_reference.py` to connect the independently designed OSR32/OSR64 polyphase FIR candidates to the persistent ternary modulator context.
+- Added tests for both-profile symbol counts/alphabet, selected coherent-tone overload behavior, exact contiguous-versus-irregular-chunk equivalence, and reset reproducibility.
+- This is the first executable interpolation-to-modulation chain in the repository, but it remains an experimental one-channel Python reference. It does not yet pack BDSN, implement stereo orchestration, decode/reconstruct, or establish in-band noise/frequency-response performance.
