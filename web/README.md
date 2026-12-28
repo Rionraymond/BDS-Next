@@ -27,7 +27,7 @@ Playback reuses the streaming decoder path rather than decoding the complete tra
 3. Scan the complete contiguous payload incrementally and verify CRC32 before any audio is sent to the output.
 4. Keep one stateful Rust/WASM block decoder in a dedicated Worker; decode payload chunks in order so FIR and radix-3 state continue across chunk boundaries.
 5. Transfer decoded stereo Float32 PCM blocks to the playback queue. The default queue target is six seconds and playback starts after a two-second prebuffer (or earlier only when a shorter file has fully decoded).
-6. AudioWorklet drains the queue on the audio rendering thread. The worker continues decoding only while the queued plus in-flight frames are below the target; memory usage is bounded independently of track duration.
+6. AudioWorklet drains the queue on the audio rendering thread. If a browser origin prevents loading the worklet module (for example, some local `file://` contexts), the player falls back to a ScriptProcessor queue while keeping BDS validation and decoding in the dedicated Worker. The fallback is a compatibility path and is less isolated from the main thread than AudioWorklet. The worker continues decoding only while the queued plus in-flight frames are below the target; memory usage is bounded independently of track duration.
 
 The player reports buffer depth and underrun count. Volume is applied after decoding in the browser output chain; it does not modify the BDS data. The progress display is playback telemetry, not a seek control. Seeking is intentionally not exposed until a validated decoder reset/replay path can preserve stateful FIR boundary behavior and pass parity tests.
 
