@@ -12,11 +12,11 @@ A finite anti-alias FIR needs a transition band that ends no later than output P
 
 - A trusted source/mastering cutoff is used as the reconstruction passband edge.
 - An explicit transition width must fit between that cutoff and PCM Nyquist.
-- Without an explicit cutoff, the reference reserves 10% of Nyquist for transition: passband edge = 90% of Nyquist and stopband edge = Nyquist.
+- Without an explicit cutoff, the reference reserves up to 10% of Nyquist for transition, while retaining a 20 kHz passband at 44.1 kHz and higher rates whenever the available Nyquist margin permits it. At lower rates, the passband is constrained by Nyquist. The stopband edge is Nyquist.
 - A cutoff at or above Nyquist, or a transition extending beyond Nyquist, is rejected.
 - DC gain is normalized to one. Linear-phase group delay and the selected decimation phase are exposed.
 
-Examples: 48 kHz PCM defaults to a 21.6 kHz passband edge and 24 kHz stopband edge; 96 kHz defaults to 43.2 kHz and 48 kHz. A trusted 40 kHz cutoff at 96 kHz PCM can use an 8 kHz transition ending at 48 kHz.
+Examples: 44.1 kHz PCM defaults to a 20 kHz passband edge and 22.05 kHz stopband edge; 48 kHz defaults to 21.6 kHz and 24 kHz; 96 kHz defaults to 43.2 kHz and 48 kHz. A trusted 40 kHz cutoff at 96 kHz PCM can use an 8 kHz transition ending at 48 kHz.
 
 ## Implementation boundary
 
