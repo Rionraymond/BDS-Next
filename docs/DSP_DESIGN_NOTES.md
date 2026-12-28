@@ -6,7 +6,7 @@
 ## 1. Non-negotiable constraints
 
 - Preserve the established BDS1 v1 ternary mapping and frame/channel/phase ordering. Internal DSP chunks do not create file-level container chunks.
-- Keep BDS1 v1 is the target container and decoder compatibility baseline.
+- Keep BDS1 v1 as the target container and decoder compatibility baseline.
 - BDS4 and BDS8 are independent DSP configurations, not an OSR constant toggle.
 - BDS4 supports ordinary PCM from 44.1 through 96 kHz. BDS8 supports all non-zero PCM rates, including the low-rate range, and is mandatory for DSD-derived PCM and ordinary PCM above 96 kHz.
 - Ordinary PCM is not resampled by default. DSD conversion is a separate stage before encoding.
