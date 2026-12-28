@@ -17,9 +17,11 @@ class ValidationCampaignTests(unittest.TestCase):
         x=chirp(96,48000,.08); y=tuple(.7*v for v in x)
         a=StereoEndToEndReference("BDS8",48000); first=a.process(x,y); tail=a.flush()
         b=StereoEndToEndReference("BDS8",48000); n=len(b.encoder.left.interpolator.history)
-        extended=b.process(x+(0.,)*n,y+(0.,)*n); ext_tail=b.flush()
-        self.assertEqual(first.left_pcm+tail.left_pcm,extended.left_pcm+ext_tail.left_pcm)
-        self.assertEqual(first.right_pcm+tail.right_pcm,extended.right_pcm+ext_tail.right_pcm)
+        extended=b.process(x+(0.,)*n,y+(0.,)*n)
+        ext_left_tail=b.left_reconstructor.flush().samples
+        ext_right_tail=b.right_reconstructor.flush().samples
+        self.assertEqual(first.left_pcm+tail.left_pcm,extended.left_pcm+ext_left_tail)
+        self.assertEqual(first.right_pcm+tail.right_pcm,extended.right_pcm+ext_right_tail)
         self.assertEqual(a.flush().left_pcm,())
         with self.assertRaises(RuntimeError): a.process((0.,),(0.,))
         a.reset(); self.assertEqual(len(a.process((0.,),(0.,)).left_pcm),1)
