@@ -19,3 +19,7 @@ Compare amplitude and frequency trends within this matrix; do not interpret any 
 The reconstruction reference now exposes an explicit `flush()` operation. After the final real ternary symbol, it feeds exactly `tap_count - 1` neutral symbols through the FIR so the finite convolution tail is emitted. The flush operation is idempotent; additional processing is rejected until `reset()` starts a new stream. The injected neutral symbols are included in the high-rate processed-symbol counter.
 
 This establishes the reconstruction filter's finite-input tail behavior only. It does not yet flush the interpolation FIR and modulator as one coordinated end-to-end operation, nor does it align/trim the combined chain's fractional group delay. Those remain separate integration tasks.
+
+## CI execution record
+
+The 40-case matrix was executed in GitHub Actions run #150 (commit `c1d1b98a9a8ad4dc44b35cdfba0a8081183ac5b0`) using a compact 256-frame coherent analysis window and 256-frame warmup. The workflow completed successfully, including the matrix step. This confirms the runner executes across both profiles and all configured frequency/level combinations in CI; the shorter window is a smoke/diagnostic run and has lower frequency resolution than the standalone 1,024-frame default.
