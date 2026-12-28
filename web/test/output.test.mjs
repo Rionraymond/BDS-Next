@@ -4,7 +4,7 @@ import { finalizeBdsFile, patchBdsPrefix } from "../src/output.js";
 
 test("patches header and reserved metadata in memory and returns only the payload tail", () => {
   const prefix = new Uint8Array(48).fill(0xaa);
-  const finalParts = new Uint8Array(54);
+  const finalParts = new Uint8Array(50);
   const view = new DataView(finalParts.buffer);
   finalParts.set(new TextEncoder().encode("BDS1"), 0);
   view.setUint16(4, 1, true);
