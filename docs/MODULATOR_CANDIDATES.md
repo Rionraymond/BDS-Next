@@ -1,0 +1,70 @@
+# Experimental ternary modulator candidates
+
+**Status: exploratory only. Not production-ready; no coefficient set is approved.**
+
+## Scope and signal boundary
+
+`tools/modulator_candidate.py` evaluates a second-order ternary error-feedback
+quantizer after an upstream interpolation stage. Its input is already a
+high-rate normalized stream. The current test helper repeats PCM samples
+(zero-order hold) solely to exercise the quantizer; this is not the intended
+production interpolation path and cannot validate audio-band fidelity.
+
+The output alphabet is exactly {-1, 0, +1}. Each channel must eventually own
+independent state. This Python prototype currently processes one stream per
+call and returns diagnostic state peaks, overload events, input-above-0.95
+counts, and symbol distribution. It does not pack symbols, write BDSN, or
+reconstruct audio.
+
+## Candidate topologies
+
+Both candidates use the same second-order error-feedback structure:
+
+`v[n] = x[n] + a e_1[n-1] + b e_2[n-1]`
+`q[n] = ternary_quantize(v[n])`
+`e[n] = v[n] - q[n]`
+`e_2[n] = e_1[n-1]`; `e_1[n] = e[n]`
+
+Quantizer thresholds are ±0.5 and output levels are -1, 0, +1.
+
+| Candidate | OSR | a | b | State limit |
+|---|---:|---:|---:|---:|
+| BDS4-EF2-A | 32 | 2.000 | -1.000 | 16 |
+| BDS8-EF2-B | 64 | 1.875 | -0.875 | 16 |
+
+The parameter sets are deliberately separate experimental candidates, not
+claimed optimal coefficients. The state limit is diagnostic only: the model
+does not clamp state or conceal instability. Any excursion beyond it is an
+overload event. Inputs above 0.95 FS are counted as outside the preferred
+headroom test region, but are still processed.
+
+## What has and has not been established
+
+The regression suite checks deterministic output, ternary alphabet, DC mean
+tracking, bounded state for selected deterministic stimuli, invalid-input
+rejection, and explicit overload reporting on a full-scale stress case.
+These tests are necessary software checks, not a stability proof.
+
+The current model does **not** yet establish:
+- shaped-noise order or in-band noise advantage against a controlled baseline;
+- idle-tone behavior or limit-cycle severity over long durations;
+- stability for every amplitude, phase, frequency, PCM rate, or channel interaction;
+- behavior when driven by the actual OSR32/OSR64 polyphase interpolator;
+- reconstruction response, 20 kHz end-to-end response, THD+N, or SNR;
+- fixed-point safety, Rust/WASM equivalence, or real-time throughput.
+
+## Required next validation gates
+
+1. Feed each candidate with the matching independently designed polyphase
+   interpolator, not a sample-and-hold surrogate.
+2. Run long coherent frequency/amplitude/phase sweeps and silence/idle-tone
+   searches at the lowest, overlap, and highest supported rates.
+3. Measure in-band quantization-noise PSD and out-of-band noise with explicit
+   bandwidth and window normalization; compare against first-order and
+   alternative second-order candidates.
+4. Validate overload recovery, stereo isolation, anti-phase input, and chunk
+   continuity with persistent per-channel state.
+5. Add a matching reconstruction/decimation path and measure the complete
+   encoder-decoder response, including 20 kHz at 44.1 kHz.
+6. Only then consider porting a selected design to Rust. Do not freeze these
+   experimental coefficients or advertise fidelity based on these tests.
