@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#101114" />
+    <title>BDS-Next Studio</title>
+  </head>
+  <body>
+    <main class="shell">
+      <header>
+        <p class="eyebrow">BDS-NEXT · EXPERIMENTAL</p>
+        <h1>BDS-Next Studio</h1>
+        <p class="intro">Encode stereo PCM WAV to the established BDS1 v1 .bds container.</p>
+      </header>
+
+      <section class="panel">
+        <label for="file">Input WAV</label>
+        <input id="file" type="file" accept=".wav,audio/wav" />
+        <p class="hint">Supported: stereo PCM WAV, 16-bit or 24-bit. DSD/DSF and FLAC are not supported in this build.</p>
+
+        <label for="profile">Encoder profile</label>
+        <select id="profile">
+          <option value="auto">Automatic (BDS4 when allowed, otherwise BDS8)</option>
+          <option value="BDS4">BDS4 · OSR32</option>
+          <option value="BDS8">BDS8 · OSR64</option>
+        </select>
+
+        <div class="actions">
+          <button id="encode" disabled>Encode .bds</button>
+          <button id="cancel" class="secondary" disabled>Cancel</button>
+        </div>
+
+        <div class="progress-wrap" aria-live="polite">
+          <div class="progress-track"><div id="progress-bar"></div></div>
+          <p id="status">Select a WAV file to begin.</p>
+          <p id="details" class="hint"></p>
+        </div>
+        <a id="download" hidden>Download encoded .bds</a>
+      </section>
+
+      <section class="notice">
+        <strong>Experimental quality notice</strong>
+        <p>The current DSP is a research implementation. Its low-level distortion and noise performance are not yet suitable for a high-resolution or bit-perfect claim. The encoder also buffers the completed .bds file in memory and currently limits estimated output to 256 MiB.</p>
+      </section>
+      <footer>BDS1 v1 · 44-byte header · JSON metadata · contiguous radix-3 payload · CRC32</footer>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
