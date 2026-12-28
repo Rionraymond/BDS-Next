@@ -168,3 +168,11 @@ After each completed roadmap step, update this file with date, commit, implement
 - Added tests for unity DC gain, output count, explicit cutoff geometry, Nyquist-boundary rejection, chunk continuity, reset behavior, and invalid non-ternary inputs.
 - Documented the reconstruction policy and limitations in `docs/RECONSTRUCTION_FILTER.md`. This stage is still a reference component: it does not parse BDS1 v1 payloads, and no end-to-end spectral, alias-rejection, in-band-noise, or real-time performance claim is established.
 - Next: validate the new tests in CI, then add frequency-response/alias measurements and integrate the complete interpolation → modulator → reconstruction reference for coherent tone and swept-signal evaluation.
+
+
+### FIR Nyquist-transition audit and correction (2026-12-28)
+- A cross-check of the newly added reconstruction stage exposed a shared design constraint that also applies to interpolation: the first spectral image begins at source Nyquist. A finite anti-imaging FIR therefore cannot claim a flat passband through Nyquist and only begin its transition above Nyquist.
+- Corrected the sample-rate-aware interpolation design so its passband ends below Nyquist and its stopband begins at Nyquist. A trusted source cutoff is used as the passband edge; its transition must fit before Nyquist.
+- The no-metadata default reserves up to 10% of Nyquist for transition and retains a 20 kHz passband at 44.1 kHz and above when the available margin permits. At higher sample rates the passband expands with source bandwidth rather than remaining fixed at 20 kHz.
+- Added regression coverage for 44.1 kHz / 20 kHz passband, the stop edge at Nyquist, and rejection of impossible transition geometry. Updated source-bandwidth documentation accordingly.
+- This correction is a filter-geometry fix, not a measured end-to-end fidelity result. The current interpolation and reconstruction candidates still require dense frequency-response, alias, modulator-noise, and full-chain measurements.
