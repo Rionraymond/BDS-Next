@@ -4,7 +4,7 @@ Persistent implementation handoff log. Update after every completed roadmap step
 
 ## Current milestone — Step 2: bounded-memory sequential reader
 
-**Source implementation:** committed; CI validation pending.
+**Source implementation:** committed and CI-validated on 2026-12-28.\n\n**Validation commit:** `d5dfe434f3b5272fd85a860ad8c4c60bc626e868`\n\n**GitHub Actions:** Rust CI run `52270143552` — success. Formatting, all 9 integration tests, and Clippy passed.
 
 **Commits:** reader `cd79ca0`, public API `4d062f0`, tests `49fc082`.
 
@@ -38,7 +38,7 @@ Persistent implementation handoff log. Update after every completed roadmap step
 ## Roadmap state
 
 1. [x] BDSN v1 seekable writer and parser round-trip tests — CI passed.
-2. [x] Initial bounded-memory sequential reader — source committed; CI pending. Non-seekable adapters and bounded-memory writer index remain pending.
+2. [x] Initial bounded-memory sequential reader — CI passed; 9 integration tests passed. Non-seekable adapters and bounded-memory writer index remain pending.
 3. [ ] Metadata semantic validation, artwork and BDLR validation, expanded adversarial tests.
 4. [ ] BDS4/BDS8 DSP design, implementation, and independent fidelity validation.
 5. [ ] WAV/FLAC/ALAC/DSF adapters and DSD-to-PCM conversion.
