@@ -19,6 +19,7 @@ class EndToEndTests(unittest.TestCase):
                 self.assertEqual(len(result.left_pcm), frames)
                 self.assertEqual(len(result.right_pcm), frames)
                 self.assertEqual(result.input_frames_processed, frames)
+                self.assertGreater(pipeline.filter_delay_input_samples, 0.0)
                 self.assertEqual(len(result.encoded.interleaved_symbols),
                                  frames * 2 * pipeline.encoder.osr)
                 self.assertTrue(all(math.isfinite(x)
