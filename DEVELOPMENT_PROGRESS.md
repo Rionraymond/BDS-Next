@@ -33,7 +33,7 @@
 - Vite browser app with a dedicated worker, progress/cancellation, stereo 16/24-bit integer PCM WAV input, and .bds download.
 - CI has built the browser bundle and passed a WASM smoke test that validates BDS1 header geometry, metadata identity, and payload CRC32.
 - The browser uses a streaming BDS1 writer and writes bounded payload blocks directly to a user-selected file via the File System Access API, or a temporary OPFS file where the picker is unavailable. Only browsers without both APIs use a 256 MiB Blob fallback. The existing 44-byte header is patched at finalization. DSD/DSF and FLAC are not supported by the browser UI.
-- A Rust regression test compares streaming and buffered encoder output byte-for-byte; a WASM smoke test performs the same parity check.
+- A Rust regression test compares streaming and buffered encoder output byte-for-byte; the WASM smoke test performs the same parity check. An independent Python BDS1 v1 reader now checks actual WASM output for header, geometry, metadata, CRC32, radix-3 validity and neutral padding.
 
 ## Validation and research status
 
