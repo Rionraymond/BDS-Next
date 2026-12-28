@@ -17,6 +17,7 @@ input[type=file] { padding: 10px; }
 .hint { color: #9b9eaa; font-size: 13px; line-height: 1.55; }
 .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
 audio { display: block; width: 100%; margin-top: 14px; }
+audio[hidden] { display: none; }
 button { border: 0; border-radius: 10px; padding: 12px 18px; background: #f04444; color: white; font-weight: 700; cursor: pointer; }
 button:disabled { opacity: .4; cursor: not-allowed; }
 button.secondary { background: #333640; }
