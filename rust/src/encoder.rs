@@ -77,6 +77,14 @@ fn prepare_metadata(profile: Profile, mut metadata: Value, dsp: &StereoEncoder) 
         "tap_count": design.taps.len(),
         "group_delay_output_samples": design.group_delay_output_samples
     });
+    let pre_roll_symbols = dsp.interpolation_delay_output_symbols();
+    let packed_hex_len = pre_roll_symbols.div_ceil(5) * 2;
+    let pre_roll = serde_json::json!({
+        "encoding": "radix3-5-trits-per-byte-hex",
+        "symbols_per_channel": pre_roll_symbols,
+        "left": "0".repeat(packed_hex_len),
+        "right": "0".repeat(packed_hex_len)
+    });
     if let Some(existing) = object.get("latency") {
         if existing != &latency { return Err(EncoderError::InvalidMetadata); }
     } else {
@@ -87,7 +95,60 @@ fn prepare_metadata(profile: Profile, mut metadata: Value, dsp: &StereoEncoder) 
     } else {
         object.insert("interpolator_filter".to_owned(), filter);
     }
+    if let Some(existing) = object.get("pre_roll") {
+        if existing != &pre_roll { return Err(EncoderError::InvalidMetadata); }
+    } else {
+        object.insert("pre_roll".to_owned(), pre_roll);
+    }
     Ok(metadata)
+}
+
+fn hex_encode(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut output = String::with_capacity(bytes.len() * 2);
+    for &byte in bytes {
+        output.push(HEX[(byte >> 4) as usize] as char);
+        output.push(HEX[(byte & 0x0f) as usize] as char);
+    }
+    output
+}
+
+fn pack_symbols_hex(symbols: &[i8]) -> Result<String, EncoderError> {
+    let mut packer = TernaryPacker::new();
+    let mut bytes = packer.push(symbols)
+        .map_err(|error| EncoderError::Dsp(DspError::Modulator(error)))?;
+    let tail = packer.finish()
+        .map_err(|error| EncoderError::Dsp(DspError::Modulator(error)))?;
+    bytes.extend_from_slice(&tail.bytes);
+    Ok(hex_encode(&bytes))
+}
+
+fn update_pre_roll_metadata(
+    metadata: &mut Value, dsp: &StereoEncoder,
+) -> Result<(), EncoderError> {
+    let (left, right) = dsp.pre_roll_symbols();
+    let expected = dsp.interpolation_delay_output_symbols();
+    if left.len() != expected || right.len() != expected {
+        return Err(EncoderError::FrameCountMismatch);
+    }
+    let left_hex = pack_symbols_hex(left)?;
+    let right_hex = pack_symbols_hex(right)?;
+    let object = metadata.as_object_mut().ok_or(EncoderError::InvalidMetadata)?;
+    let pre_roll = object.get_mut("pre_roll").and_then(Value::as_object_mut)
+        .ok_or(EncoderError::InvalidMetadata)?;
+    if pre_roll.get("encoding").and_then(Value::as_str)
+            != Some("radix3-5-trits-per-byte-hex")
+        || pre_roll.get("symbols_per_channel").and_then(Value::as_u64)
+            != Some(expected as u64)
+        || pre_roll.get("left").and_then(Value::as_str).map(str::len)
+            != Some(left_hex.len())
+        || pre_roll.get("right").and_then(Value::as_str).map(str::len)
+            != Some(right_hex.len()) {
+        return Err(EncoderError::InvalidMetadata);
+    }
+    pre_roll.insert("left".to_owned(), Value::String(left_hex));
+    pre_roll.insert("right".to_owned(), Value::String(right_hex));
+    Ok(())
 }
 
 pub struct BdsEncoder {
@@ -97,6 +158,7 @@ pub struct BdsEncoder {
     declared_frames: u64,
     processed_frames: u64,
     profile: Profile,
+    metadata: Value,
 }
 impl BdsEncoder {
     pub fn new(
@@ -121,7 +183,7 @@ impl BdsEncoder {
         )?;
         Ok(Self {
             dsp, packer: TernaryPacker::new(), writer: Some(writer),
-            declared_frames: frame_count, processed_frames: 0, profile,
+            declared_frames: frame_count, processed_frames: 0, profile, metadata,
         })
     }
 
@@ -152,6 +214,7 @@ impl BdsEncoder {
             return Err(EncoderError::FrameCountMismatch);
         }
         let drain_symbols = self.dsp.flush()?;
+        update_pre_roll_metadata(&mut self.metadata, &self.dsp)?;
         let drain_bytes = self.packer.push(&drain_symbols)
             .map_err(|e| EncoderError::Dsp(DspError::Modulator(e)))?;
         let writer = self.writer.as_mut().ok_or(EncoderError::AlreadyFinalized)?;
@@ -159,6 +222,7 @@ impl BdsEncoder {
         let tail = self.packer.finish()
             .map_err(|e| EncoderError::Dsp(DspError::Modulator(e)))?;
         writer.write_payload(&tail.bytes)?;
+        writer.replace_metadata(&self.metadata)?;
         let writer = self.writer.take().ok_or(EncoderError::AlreadyFinalized)?;
         Ok(writer.finalize()?.into_inner())
     }
@@ -174,6 +238,7 @@ pub struct BdsStreamEncoder {
     processed_frames: u64,
     profile: Profile,
     dsp_flushed: bool,
+    metadata: Value,
 }
 impl BdsStreamEncoder {
     pub fn new(
@@ -195,7 +260,7 @@ impl BdsStreamEncoder {
         Ok(Self {
             dsp, packer: TernaryPacker::new(), writer,
             declared_frames: frame_count, processed_frames: 0,
-            profile, dsp_flushed: false,
+            profile, dsp_flushed: false, metadata,
         })
     }
 
@@ -230,6 +295,8 @@ impl BdsStreamEncoder {
         }
         if self.dsp_flushed { return Ok(Vec::new()); }
         let symbols = self.dsp.flush()?;
+        update_pre_roll_metadata(&mut self.metadata, &self.dsp)?;
+        self.writer.replace_metadata(&self.metadata)?;
         let bytes = self.packer.push(&symbols)
             .map_err(|e| EncoderError::Dsp(DspError::Modulator(e)))?;
         self.writer.write_payload(&bytes)?;
@@ -247,9 +314,13 @@ impl BdsStreamEncoder {
         let tail = self.packer.finish()
             .map_err(|e| EncoderError::Dsp(DspError::Modulator(e)))?;
         self.writer.write_payload(&tail.bytes)?;
+        let metadata = self.writer.metadata_bytes().to_vec();
         let header = self.writer.finalize()?;
-        let mut result = Vec::with_capacity(header.len() + drain_bytes.len() + tail.bytes.len());
+        let mut result = Vec::with_capacity(
+            header.len() + metadata.len() + drain_bytes.len() + tail.bytes.len(),
+        );
         result.extend_from_slice(&header);
+        result.extend_from_slice(&metadata);
         result.extend_from_slice(&drain_bytes);
         result.extend_from_slice(&tail.bytes);
         Ok(result)
