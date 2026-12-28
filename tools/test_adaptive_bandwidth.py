@@ -4,7 +4,7 @@ import unittest
 from fir_design import design_interpolator_for_rate
 
 class AdaptiveBandwidthTests(unittest.TestCase):
-    def test_default_tracks_full_source_nyquist_not_20khz(self):
+    def test_default_adapts_passband_and_finishes_transition_at_nyquist(self):
         cases=((32,44100,20000),(32,96000,43200),(64,192000,86400),
                (64,384000,172800),(64,768000,345600),(64,1536000,691200))
         for osr,rate,expected in cases:
@@ -27,6 +27,16 @@ class AdaptiveBandwidthTests(unittest.TestCase):
     def test_rejects_cutoff_above_source_nyquist(self):
         with self.assertRaises(ValueError):
             design_interpolator_for_rate(32,44100,source_cutoff_hz=24000)
+
+    def test_44100_hz_retains_20khz_passband(self):
+        c=design_interpolator_for_rate(32,44100)
+        self.assertAlmostEqual(c.source_cutoff_hz,20000.0)
+        self.assertAlmostEqual(c.stopband_edge_input_nyquist,1.0)
+
+    def test_rejects_transition_past_source_nyquist(self):
+        with self.assertRaises(ValueError):
+            design_interpolator_for_rate(32,44100,source_cutoff_hz=21000,
+                                         transition_hz=2000)
 
     def test_rejects_invalid_transition(self):
         with self.assertRaises(ValueError):
