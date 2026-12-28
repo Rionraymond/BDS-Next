@@ -14,8 +14,8 @@ Input files
 Input validation and source metadata
              ↓
 Automatic profile selection
-  ├─ BDS4 / OSR32: PCM below 192 kHz
-  └─ BDS8 / OSR64: DSD-derived PCM and PCM >= 192 kHz
+  ├─ BDS4 / OSR32: ordinary PCM 44.1–96 kHz (user-selectable)
+  └─ BDS8 / OSR64: any non-zero PCM rate; mandatory for DSD-derived PCM and ordinary PCM >96 kHz
              ↓
 Stateful BDS encoder
              ↓
@@ -40,8 +40,9 @@ Container parser → BDS decoder → browser audio output
 
 | Input after decoding/conversion | Selected profile |
 |---|---|
-| Ordinary PCM below 192,000 Hz | BDS4 / OSR32 |
-| Ordinary PCM at or above 192,000 Hz | BDS8 / OSR64 |
+| Ordinary PCM 44,100–96,000 Hz | BDS4 or BDS8 (user-selectable) |
+| Ordinary PCM below 44,100 Hz | BDS8 / OSR64 |
+| Ordinary PCM above 96,000 Hz | BDS8 / OSR64 |
 | Any DSD/DSF source converted to PCM | BDS8 / OSR64 |
 
 Bit depth is preserved for ordinary PCM where the decoder and container support it. Profile selection is based on the PCM sample rate and source class, not on an assumed 48 kHz processing constant.
