@@ -6,6 +6,7 @@ import unittest
 
 from measure_end_to_end_matrix import build_cases
 from measure_end_to_end import run_case
+from end_to_end_reference import StereoEndToEndReference
 
 
 class EndToEndMatrixTests(unittest.TestCase):
@@ -28,6 +29,18 @@ class EndToEndMatrixTests(unittest.TestCase):
                                     f"{profile} {channel} {key}")
             self.assertEqual(result["overload_count_left"], 0)
             self.assertEqual(result["overload_count_right"], 0)
+
+    def test_fractional_delay_components_recombine_exactly(self):
+        for profile, rate in (("BDS4", 44100), ("BDS8", 48000)):
+            pipeline = StereoEndToEndReference(profile, rate)
+            self.assertGreaterEqual(pipeline.fractional_delay_input_samples, 0.0)
+            self.assertLess(pipeline.fractional_delay_input_samples, 1.0)
+            self.assertAlmostEqual(
+                pipeline.integer_delay_input_samples
+                + pipeline.fractional_delay_input_samples,
+                pipeline.interpolation_delay_input_samples
+                + pipeline.reconstruction_delay_input_samples,
+                places=12)
 
     def test_rejects_invalid_matrix_geometry(self):
         for frames in (128, 300):
