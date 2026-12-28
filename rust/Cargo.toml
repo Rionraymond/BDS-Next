@@ -9,5 +9,5 @@ description = "BDS-Next binary container parser and validation core"
 name = "bdsn_core"
 path = "src/lib.rs"
 
-[features]
-default = []
+[dependencies]
+serde_json = "1"
