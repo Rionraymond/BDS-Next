@@ -4,7 +4,7 @@ from __future__ import annotations
 import unittest
 from modulator_candidate import BDS4_CANDIDATE, BDS8_CANDIDATE
 from measure_modulator_stability import (
-    AMPLITUDES, IDLE_LEVELS, RECORD, _minimal_period, run_profile,
+    AMPLITUDES, IDLE_LEVELS, _minimal_period, run_profile,
 )
 
 
@@ -22,10 +22,13 @@ class ModulatorStabilityTests(unittest.TestCase):
             self.assertEqual(len(result["idle_dc_sweep"]), len(IDLE_LEVELS))
             for case in result["amplitude_sweep"] + result["idle_dc_sweep"]:
                 for key in ("symbol_mean", "peak_state_1", "peak_state_2",
-                            "dominant_spur_peak", "dominant_spur_dbfs_peak"):
+                            "dominant_spur_peak", "dominant_spur_dbfs_peak",
+                            "dominant_inband_spur_dbfs_peak",
+                            "dominant_out_of_band_spur_dbfs_peak"):
                     self.assertTrue(abs(case[key]) < float("inf"), (key, case))
                 self.assertEqual(case["overload_count"], 0)
-                self.assertGreaterEqual(case["symbol_minus_fraction"], 0.0) if "symbol_minus_fraction" in case else None
+                if "symbol_minus_fraction" in case:
+                    self.assertGreaterEqual(case["symbol_minus_fraction"], 0.0)
 
 
 if __name__ == "__main__":
