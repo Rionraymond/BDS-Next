@@ -34,3 +34,5 @@ jobs:
         run: python3 -m unittest discover -s ../tools -p 'test_*.py' -v
       - name: Run reference DSP baseline matrix
         run: python3 ../tools/reference_dsp.py --frames 256
+      - name: Measure experimental end-to-end coherent-tone matrix
+        run: python3 ../tools/measure_end_to_end.py --frames 1024 --warmup 512
