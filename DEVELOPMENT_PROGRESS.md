@@ -40,7 +40,8 @@
 
 - Full Python diagnostic workflow #176 passed the earlier 192-case topology matrix and broadband tests.
 - Later Rust tests and Clippy passed with the Rust DSP, encoder, DSF reader, delay compensation, and golden-vector checks.
-- WASM target compilation, wasm-pack generation, Vite production build, and a real WASM-to-BDS1 CRC smoke test passed in CI run #213.
+- CI run #261 has passed Rust formatting/tests/Clippy, WebAssembly compilation, wasm-pack/Vite production build, browser WAV parser tests, buffered-versus-streaming WASM byte parity, and the full Python unit suite. Its expanded candidate quality matrices are still running.
+- An independent Python BDS1 v1 reader is now wired to parse the actual WASM-generated file; the corrected workflow step is queued in run #265.
 - Optimized Rust benchmark example, stereo integrity diagnostics, and a full-chain headroom/DC/silence matrix are now part of CI; latest numerical results remain pending the current validation run.
 - A 480-case raw-symbol integrator/leaky-pole sweep found a promising BDS8 pole candidate at 0.99. It has not been promoted; reconstructed-PCM and broadband results are required first.
 - The expanded 240-case reconstructed-PCM topology comparison is currently validating that BDS8 candidate.
