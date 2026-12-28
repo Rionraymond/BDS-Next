@@ -11,10 +11,11 @@ Persistent implementation handoff log. Update after every completed roadmap step
 **GitHub Actions:** Rust CI run `52272250301` — success. Formatting, 9 metadata unit tests, 13 integration tests, and Clippy passed.
 
 ### DSP baseline work (2026-12-28)
-- Added `tools/reference_dsp.py`, a deterministic f64 first-order ternary error-feedback baseline with synthetic silence, positive/negative DC, low-level tone, multitone, impulse, and near-full-scale cases.
-- The smoke matrix covers BDS4 at 44.1/48/88.2/96 kHz and BDS8 across low-rate, overlap, high-rate, and DSD-derived PCM target rates. Tone generation follows each listed PCM rate.
-- Reports symbol distribution, peak state, and overload count. CI now runs a 256-frame smoke matrix; local exploratory runs can use `--frames 2048` or higher.
-- Explicit limitation: this baseline has no interpolation/reconstruction filters and no FFT/spectral metrics. It is not a production encoder, does not validate BDS4/BDS8 fidelity, and must not be used for SNR or real-time claims. Next work is to add FIR/polyphase stages and spectral analysis, then independently evaluate candidate modulators.
+- Replaced arbitrary fixed-frequency stimuli with deterministic generators in `tools/reference_dsp.py`. Stationary tones use integer DFT bins derived from each record length and actual PCM rate, giving coherent records and known RMS; no stochastic noise is injected.
+- Stimulus set: exact silence, ±0.25 FS DC, low/mid/upper coherent tones, three-tone composite with a documented peak bound, analytic-phase linear chirp, midpoint impulse, and 0.95 FS coherent tone. All generated samples are checked finite and bounded.
+- Added `tools/test_reference_dsp.py` regression checks for determinism, signal bounds, tone RMS/zero-mean, invalid geometry, matrix coverage, and input validation.
+- The matrix covers BDS4 at 44.1/48/88.2/96 kHz and BDS8 across low-rate, overlap, high-rate, and DSD-derived PCM target rates. The simulator reports symbol distribution, peak state, and overload count. CI runs a 256-frame smoke matrix; exploratory runs default to 4096 frames.
+- Explicit limitation: this baseline has no interpolation/reconstruction filters and no FFT/spectral metrics. The short CI records are not suitable for noise-floor, THD+N, or passband claims. It is not a production encoder, does not validate BDS4/BDS8 fidelity, and must not be used for SNR or real-time claims. Next work is to add FIR/polyphase stages and spectral analysis, then independently evaluate candidate modulators.
 
 ### Added
 - Strict JSON syntax parsing for metadata JSON-object records.
