@@ -25,6 +25,8 @@ pub enum ModulatorError {
     NonFiniteConfiguration,
     InvalidStateLimit,
     InvalidInput,
+    PackerFinished,
+    CounterOverflow,
 }
 impl std::fmt::Display for ModulatorError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -33,6 +35,8 @@ impl std::fmt::Display for ModulatorError {
             Self::NonFiniteConfiguration => write!(f, "modulator coefficients must be finite"),
             Self::InvalidStateLimit => write!(f, "state limit must be finite and positive"),
             Self::InvalidInput => write!(f, "input must be finite and normalized to [-1, 1]"),
+            Self::PackerFinished => write!(f, "ternary packer has already been finalized"),
+            Self::CounterOverflow => write!(f, "ternary symbol counter overflow"),
         }
     }
 }
@@ -140,6 +144,77 @@ pub fn pack_symbols(symbols: &[i8]) -> Result<PackedTernary, ModulatorError> {
     })
 }
 
+
+/// Incremental BDS1 radix-3 packer. Partial groups are retained between calls;
+/// only finish() pads the final group with neutral symbols.
+#[derive(Debug, Clone)]
+pub struct TernaryPacker {
+    pending: [i8; 5],
+    pending_len: usize,
+    symbol_count: u64,
+    finished: bool,
+}
+impl Default for TernaryPacker {
+    fn default() -> Self { Self::new() }
+}
+impl TernaryPacker {
+    pub fn new() -> Self {
+        Self { pending: [0; 5], pending_len: 0, symbol_count: 0, finished: false }
+    }
+    pub fn symbol_count(&self) -> u64 { self.symbol_count }
+    pub fn pending_symbols(&self) -> usize { self.pending_len }
+
+    /// Consume a block atomically and emit only complete five-symbol bytes.
+    pub fn push(&mut self, symbols: &[i8]) -> Result<Vec<u8>, ModulatorError> {
+        if self.finished { return Err(ModulatorError::PackerFinished); }
+        if symbols.iter().any(|s| !matches!(s, -1 | 0 | 1)) {
+            return Err(ModulatorError::InvalidInput);
+        }
+        let next_count = self.symbol_count.checked_add(symbols.len() as u64)
+            .ok_or(ModulatorError::CounterOverflow)?;
+        let mut bytes = Vec::with_capacity((self.pending_len + symbols.len()) / 5);
+        for &symbol in symbols {
+            self.pending[self.pending_len] = symbol;
+            self.pending_len += 1;
+            if self.pending_len == 5 {
+                bytes.push(pack_five(&self.pending));
+                self.pending = [0; 5];
+                self.pending_len = 0;
+            }
+        }
+        self.symbol_count = next_count;
+        Ok(bytes)
+    }
+
+    /// Finish the stream, padding at most four missing positions with neutral 0.
+    pub fn finish(&mut self) -> Result<PackedTernary, ModulatorError> {
+        if self.finished { return Err(ModulatorError::PackerFinished); }
+        let padding = if self.pending_len == 0 { 0 } else { 5 - self.pending_len };
+        let bytes = if self.pending_len == 0 {
+            Vec::new()
+        } else {
+            let byte = pack_five(&self.pending);
+            self.pending = [0; 5];
+            self.pending_len = 0;
+            vec![byte]
+        };
+        self.finished = true;
+        Ok(PackedTernary {
+            bytes, symbol_count: self.symbol_count, padding_symbols: padding as u8,
+        })
+    }
+}
+
+fn pack_five(symbols: &[i8; 5]) -> u8 {
+    let weights = [81u16, 27, 9, 3, 1];
+    let mut value = 0u16;
+    for (index, symbol) in symbols.iter().enumerate() {
+        let trit = match symbol { -1 => 0, 0 => 1, 1 => 2, _ => unreachable!() };
+        value += trit * weights[index];
+    }
+    value as u8
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -191,6 +266,35 @@ mod tests {
         assert_eq!(modulator.process(&[0.03, f64::INFINITY]), Err(ModulatorError::InvalidInput));
         assert_eq!(modulator.states(), before_states);
         assert_eq!(modulator.stats(), &before_stats);
+    }
+
+    #[test]
+    fn incremental_packer_matches_single_shot_across_arbitrary_chunks() {
+        let symbols: Vec<i8> = (0..103).map(|i| match i % 3 { 0 => -1, 1 => 0, _ => 1 }).collect();
+        let expected = pack_symbols(&symbols).unwrap();
+        let mut packer = TernaryPacker::new();
+        let mut bytes = Vec::new();
+        for block in [&symbols[..1], &symbols[1..7], &symbols[7..42], &symbols[42..99], &symbols[99..]] {
+            bytes.extend(packer.push(block).unwrap());
+        }
+        let tail = packer.finish().unwrap();
+        bytes.extend(tail.bytes);
+        assert_eq!(bytes, expected.bytes);
+        assert_eq!(tail.symbol_count, symbols.len() as u64);
+        assert_eq!(tail.padding_symbols, expected.padding_symbols);
+        assert_eq!(packer.finish(), Err(ModulatorError::PackerFinished));
+    }
+
+    #[test]
+    fn incremental_packer_rejects_invalid_block_without_mutation() {
+        let mut packer = TernaryPacker::new();
+        let first = packer.push(&[-1, 0]).unwrap();
+        assert!(first.is_empty());
+        assert_eq!(packer.push(&[1, 2, 0]), Err(ModulatorError::InvalidInput));
+        assert_eq!(packer.symbol_count(), 2);
+        assert_eq!(packer.pending_symbols(), 2);
+        let rest = packer.push(&[1, -1, 0]).unwrap();
+        assert_eq!(rest, vec![46]);
     }
 
     #[test]
