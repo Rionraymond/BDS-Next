@@ -257,6 +257,17 @@ fn decode_post_roll(metadata: &Value, expected: usize) -> Result<Option<PreRollC
     decode_boundary_roll(metadata, "post_roll", expected)
 }
 
+fn validate_guard_pair(
+    metadata: &Value, expected: usize,
+) -> Result<Option<PreRollChannels>, DecoderError> {
+    let pre = decode_pre_roll(metadata, expected)?;
+    let post = decode_post_roll(metadata, expected)?;
+    if pre.is_some() != post.is_some() {
+        return Err(DecoderError::PreRollMetadataMismatch);
+    }
+    Ok(post)
+}
+
 /// Construct independent reconstruction filters and prime them with the exact
 /// encoder pre-roll when available. Legacy BDS1 files retain the prior delay trim.
 fn make_reconstructors(
@@ -796,6 +807,19 @@ mod tests {
             assert_eq!(decoded.left, expected_left[delay_frames * 2..delay_frames * 2 + 257]);
             assert_eq!(decoded.right, expected_right[delay_frames * 2..delay_frames * 2 + 257]);
         }
+    }
+
+    #[test]
+    fn decoder_rejects_unpaired_pre_and_post_roll_metadata() {
+        let (bytes, _, _) = encoded(Profile::Bds4, 44_100, 257);
+        let mut metadata = crate::parse_bds(&bytes).unwrap().metadata;
+        metadata.as_object_mut().unwrap().remove("post_roll");
+        let expected = design_interpolator_for_rate(32, 44_100, None, None, 80.0)
+            .unwrap().group_delay_output_samples as usize;
+        assert!(matches!(
+            validate_guard_pair(&metadata, expected),
+            Err(DecoderError::PreRollMetadataMismatch)
+        ));
     }
 
 }
