@@ -706,6 +706,21 @@ mod tests {
     }
 
     #[test]
+    fn fractional_delay_advance_matches_known_delayed_sine() {
+        let delay = 25.07482993197279;
+        let frequency = 0.10;
+        let samples: Vec<f64> = (0..1200).map(|i| {
+            (2.0 * PI * frequency * (i as f64 - delay)).sin()
+        }).collect();
+        let aligned = advance_fractional_delay(&samples, delay, 1024).unwrap();
+        let error_rms = (aligned.iter().enumerate().map(|(i, value)| {
+            let reference = (2.0 * PI * frequency * i as f64).sin();
+            (value - reference).powi(2)
+        }).sum::<f64>() / aligned.len() as f64).sqrt();
+        assert!(error_rms < 2e-5, "fractional delay RMS error {error_rms}");
+    }
+
+    #[test]
     fn fractional_delay_compensation_returns_nominal_duration_for_constant_dsd() {
         let mut converter = DsdToPcm::default_for_rate(2_822_400).unwrap();
         let bits = vec![1; 20_000];
