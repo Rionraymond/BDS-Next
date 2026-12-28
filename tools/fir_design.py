@@ -116,8 +116,9 @@ def design_interpolator_for_rate(osr: int, input_sample_rate: int,
     nyquist = input_sample_rate / 2.0
     if source_cutoff_hz is None:
         if transition_hz is None:
-            transition = min(nyquist * 0.10, max(0.0, nyquist - 20000.0))
-            if transition == 0.0:
+            if input_sample_rate >= 44100:
+                transition = min(nyquist * 0.10, nyquist - 20000.0)
+            else:
                 transition = nyquist * 0.10
         else:
             transition = float(transition_hz)
