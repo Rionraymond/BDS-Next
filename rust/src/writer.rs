@@ -167,8 +167,12 @@ fn validate_config(c: &WriterConfig) -> Result<(), Error> {
     if c.source_kind == SourceKind::DsdDerivedPcm {
         if c.source_bit_depth != 0 || c.profile != Profile::Bds8 { return Err(Error::Invalid("writer DSD source configuration")); }
     } else {
-        let expected = if c.encoded_pcm_rate < 192_000 { Profile::Bds4 } else { Profile::Bds8 };
-        if c.source_bit_depth == 0 || c.profile != expected { return Err(Error::Invalid("writer PCM profile/bit-depth configuration")); }
+        if c.source_bit_depth == 0 {
+            return Err(Error::Invalid("writer PCM source bit depth"));
+        }
+        if c.profile == Profile::Bds4 && !(44_100..=96_000).contains(&c.encoded_pcm_rate) {
+            return Err(Error::Invalid("writer BDS4 PCM rate must be 44.1–96 kHz"));
+        }
     }
     Ok(())
 }
