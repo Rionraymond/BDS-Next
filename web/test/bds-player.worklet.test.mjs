@@ -29,10 +29,11 @@ test("AudioWorklet buffer preserves stereo order and reports playback completion
   const left = new Float32Array(128);
   const right = new Float32Array(128);
   const keepAlive = player.process([], [[left, right]]);
-  assert.equal(left[0], 0.1);
-  assert.equal(right[0], -0.1);
-  assert.equal(left[3], 0.4);
-  assert.equal(right[3], -0.4);
+  // AudioWorklet outputs Float32 samples; compare with a small representation tolerance.
+  assert.ok(Math.abs(left[0] - 0.1) < 1e-6);
+  assert.ok(Math.abs(right[0] + 0.1) < 1e-6);
+  assert.ok(Math.abs(left[3] - 0.4) < 1e-6);
+  assert.ok(Math.abs(right[3] + 0.4) < 1e-6);
   assert.equal(player.playedFrames, 4);
   player.port.onmessage({ data: { type: "end", totalFrames: 4 } });
   assert.equal(player.process([], [[new Float32Array(128), new Float32Array(128)]]), false);
