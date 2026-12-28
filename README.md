@@ -2,12 +2,12 @@
 
 BDS-Next is the next-generation implementation of the experimental BDS audio format and codec. The project is designed around a Rust core, WebAssembly delivery, and a browser-based interface.
 
-> **Status: BDSN v1.0 parser and seekable writer implemented; round-trip tests added.** Encoder DSP, DSD conversion, incremental reader, and browser integration remain under development.
+> **Status: BDSN v1.0 parser, seekable writer, and initial bounded-memory sequential reader implemented; container tests pass in CI.** Encoder DSP, DSD conversion, and browser integration remain under development.
 
 ## Core design
 
-- **BDS4 / OSR32:** ordinary PCM sources below 192 kHz.
-- **BDS8 / OSR64:** all DSD/DSF sources after conversion to PCM, and ordinary PCM sources at 192 kHz or above.
+- **BDS4 / OSR32:** ordinary PCM from 44.1 through 96 kHz, inclusive.
+- **BDS8 / OSR64:** ordinary PCM at any non-zero rate (including 96 kHz and below), plus all DSD/DSF sources after conversion to PCM. BDS4 and BDS8 intentionally overlap from 44.1–96 kHz.
 - Preserve ordinary PCM source bit depth and sample rate; do not impose a universal 192 kHz ceiling.
 - Convert DSD/DSF to the defined PCM target rate before encoding and record source/conversion provenance.
 - Keep encoder, container, decoder, resampler, and browser playback responsibilities separate.
@@ -20,9 +20,9 @@ BDSN v1.0 defines a 160-byte little-endian header, typed metadata records, indep
 
 ## Rust core
 
-The Rust crate provides a structural parser and a seekable writer. The writer emits metadata and validated chunks incrementally, optionally writes BDIX, then patches the finalized header and CRCs. Tests parse writer-produced output back through the parser.
+The Rust crate provides a structural parser, seekable writer, and an initial bounded-memory sequential reader. The writer emits metadata and validated chunks incrementally, optionally writes BDIX, then patches the finalized header and CRCs. The sequential reader reads one chunk into a caller-provided buffer; indexed seeking and non-seekable input adapters are not implemented yet.
 
-The writer currently targets seekable Write + Seek sinks and keeps a bounded in-memory list of index entries, capped at one million chunks. The parser still accepts a complete finalized byte slice; incremental reader and browser-specific streaming I/O remain future work.
+The writer currently targets seekable Write + Seek sinks and keeps a bounded in-memory list of index entries, capped at one million chunks. The whole-buffer parser accepts a complete finalized byte slice; the sequential reader requires a seekable input and skips BDIX entry validation. Browser-specific streaming I/O remains future work.
 
 CI runs formatting, tests, and Clippy. Passing these checks validates only the covered container behavior, not encoder/decoder audio fidelity.
 
