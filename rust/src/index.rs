@@ -22,20 +22,18 @@ pub(crate) fn parse_index(data: &[u8], offset: usize, chunks: &[Chunk<'_>]) -> R
     let length = u64le(h, 16);
     let expected_len = 32u64.checked_add(count.checked_mul(32).ok_or(Error::Overflow("index entries"))?)
         .ok_or(Error::Overflow("index length"))?;
-    if count != chunks.len() as u64 || length != expected_len || offset as u64 + length != data.len() as u64 {
+    let index_end = (offset as u64).checked_add(length).ok_or(Error::Overflow("index end"))?;
+    if count != chunks.len() as u64 || length != expected_len || index_end != data.len() as u64 {
         return Err(Error::Invalid("BDIX count/length"));
     }
     let mut header = [0u8; 32];
     header.copy_from_slice(h);
     header[28..32].fill(0);
     if crc32(&header) != u32le(h, 28) { return Err(Error::Checksum("BDIX header")); }
-    let entries_end = usize::try_from(offset as u64 + length).map_err(|_| Error::Overflow("index end"))?;
+    let entries_end = usize::try_from(index_end).map_err(|_| Error::Overflow("index end"))?;
     let entries = &data[head_end..entries_end];
     if crc32(entries) != u32le(h, 24) { return Err(Error::Checksum("BDIX entries")); }
-    let mut parsed = Vec::with_capacity(chunks.len());
-    let mut chunk_offset = 0u64;
-    // Chunk offsets are reconstructed from the data section and chunk sizes.
-    // The caller's chunk list stores sizes, while data_offset is validated by the header parser.
+    let mut parsed: Vec<IndexEntry> = Vec::with_capacity(chunks.len());
     for (i, entry) in entries.chunks_exact(32).enumerate() {
         let item = IndexEntry {
             sequence: u64le(entry, 0),
@@ -44,16 +42,16 @@ pub(crate) fn parse_index(data: &[u8], offset: usize, chunks: &[Chunk<'_>]) -> R
             frame_count: u32le(entry, 24),
         };
         if u32le(entry, 28) != 0 { return Err(Error::Invalid("BDIX reserved field")); }
-        if item.sequence != i as u64 || item.first_frame != chunks[i].first_frame || item.frame_count != chunks[i].frame_count {
+        let chunk = &chunks[i];
+        if item.sequence != i as u64
+            || item.first_frame != chunk.first_frame
+            || item.frame_count != chunk.frame_count
+            || item.absolute_chunk_offset != chunk.file_offset
+        {
             return Err(Error::Invalid("BDIX entry does not match chunk"));
         }
-        if i > 0 && item.absolute_chunk_offset <= parsed[i-1].absolute_chunk_offset {
-            return Err(Error::Invalid("BDIX offsets not increasing"));
-        }
-        if i == 0 { chunk_offset = item.absolute_chunk_offset; }
         parsed.push(item);
     }
-    let _ = chunk_offset;
     Ok(SeekIndex { entries: parsed })
 }
 
