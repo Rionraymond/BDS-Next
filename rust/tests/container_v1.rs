@@ -206,3 +206,26 @@ fn streaming_reader_allows_retry_after_undersized_buffer() {
     assert_eq!(adequate, [121u8; 13]);
     reader.finish().unwrap();
 }
+
+
+#[test]
+fn parser_rejects_corrupted_seek_index_entries() {
+    let payload = vec![121u8; 13];
+    let mut writer = BdsnWriter::new(Cursor::new(Vec::new()), writer_config(true), &writer_metadata()).unwrap();
+    writer.write_chunk(1, &payload).unwrap();
+    let mut output = writer.finalize().unwrap().into_inner();
+    let index_offset = u64::from_le_bytes(output[68..76].try_into().unwrap()) as usize;
+    output[index_offset + 32] ^= 1;
+    assert!(parse_container(&output).is_err());
+}
+
+#[test]
+fn parser_rejects_corrupted_seek_index_header_crc() {
+    let payload = vec![121u8; 13];
+    let mut writer = BdsnWriter::new(Cursor::new(Vec::new()), writer_config(true), &writer_metadata()).unwrap();
+    writer.write_chunk(1, &payload).unwrap();
+    let mut output = writer.finalize().unwrap().into_inner();
+    let index_offset = u64::from_le_bytes(output[68..76].try_into().unwrap()) as usize;
+    output[index_offset + 28] ^= 1;
+    assert!(parse_container(&output).is_err());
+}
