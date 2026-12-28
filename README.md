@@ -2,7 +2,7 @@
 
 BDS-Next is the next-generation implementation of the existing BDS audio codec. It retains the established **BDS1 v1 container and .bds extension** while developing independently validated BDS4/OSR32 and BDS8/OSR64 DSP profiles. The implementation targets a Rust core, WebAssembly delivery, and a browser-based interface.
 
-> **Container direction: BDS1 v1 compatibility. No BDSN container or .bdsn output is used.** The Rust core now includes the existing BDS1 parser/writer/reader, an experimental source-aware stereo DSP chain, incremental radix-3 packing, and a stateful PCM-to-BDS1 encoder API. DSD conversion, WASM, and browser integration remain under development.
+> **Container direction: BDS1 v1 compatibility. No BDSN container or .bdsn output is used.** The Rust core includes the existing BDS1 parser/writer/reader, an experimental source-aware stereo DSP chain, incremental radix-3 packing, a stateful PCM-to-BDS1 encoder API, and an experimental 10/147 DSF-to-PCM path. A wasm-bindgen API and browser WAV encoder are built and smoke-tested in CI. DSP quality remains experimental.
 
 ## Core design
 
@@ -36,14 +36,14 @@ See docs/RUST_DSP_PORT.md, docs/VALIDATION_SNAPSHOT_2026-12-28.md and DEVELOPMEN
 | DSD256 | 768 kHz | BDS8 / OSR64 |
 | DSD512 | 1.536 MHz | BDS8 / OSR64 |
 
-An experimental Rust 10/147 rational low-pass resampler is connected to a streaming stereo DSF reader/deinterleaver with LSB-first bit unpacking. Fractional-delay compensation, exact duration trimming and full-rate quality validation remain; this is not yet a production DSD/DSF import path. See [DSD conversion status](docs/DSD_CONVERSION.md).
+An experimental Rust 10/147 rational low-pass resampler is connected to a streaming stereo DSF reader/deinterleaver with LSB-first bit unpacking, fractional-delay compensation, nominal duration trimming and conversion provenance metadata. The whole-file path buffers PCM and is not production-qualified or integrated into the browser UI. See [DSD conversion status](docs/DSD_CONVERSION.md).
 
 ## Repository layout
 
 - docs/ — format, DSP, encoder, and architecture specifications.
 - rust/ — Rust BDS1 parser/writer/reader, experimental DSP chain, stateful encoder, and tests.
 - tools/ — deterministic DSP stimuli, FIR, spectral, and experimental modulator references.
-- web/ — planned browser application.
+- web/ — experimental Vite browser encoder for stereo 16/24-bit integer PCM WAV; see [web/README.md](web/README.md).
 
 ## Development principles
 
