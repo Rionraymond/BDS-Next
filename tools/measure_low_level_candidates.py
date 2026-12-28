@@ -101,7 +101,8 @@ def run_matrix(record_symbols: int = DEFAULT_RECORD) -> dict:
             all_cases.extend(cases)
             valid_cases = [case for case in cases if case["tracking_valid"]]
             values = [case["inband_residual_db_rel_fundamental"]
-                      for case in valid_cases]
+                      for case in valid_cases
+                      if case["inband_residual_db_rel_fundamental"] is not None]
             summaries.append({
                 "profile": "BDS4" if base.osr == 32 else "BDS8",
                 "candidate": candidate.config.name,
@@ -110,6 +111,7 @@ def run_matrix(record_symbols: int = DEFAULT_RECORD) -> dict:
                 "case_count": len(cases),
                 "tracking_valid_case_count": len(valid_cases),
                 "no_tone_tracking_case_count": len(cases) - len(valid_cases),
+                "residual_measurable_case_count": len(values),
                 "median_inband_residual_db": (
                     sorted(values)[len(values) // 2] if values else None),
                 "worst_inband_residual_db": max(values) if values else None,
