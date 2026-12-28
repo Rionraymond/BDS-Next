@@ -13,6 +13,8 @@ Rust implementation of the established BDS1 v1 .bds container.
 
 ## Implemented
 
+The BDS1 reader/writer keeps the legacy file layout unchanged; profile selection is carried by the existing OSR header field.
+
 - Full-slice parser with strict header/size/metadata/payload/CRC/padding validation.
 - Streaming writer using Write + Seek; payload is written incrementally and the 44-byte header is patched at finalization.
 - Streaming reader using caller-owned buffers and incremental payload CRC validation.
