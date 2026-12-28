@@ -688,7 +688,7 @@ mod tests {
         assert_eq!(&right[..8], &[-1, 1, -1, -1, -1, -1, -1, -1]);
         assert!(reader.read_next_bits_block().unwrap().is_none());
 
-        let mut converter = DsfToPcm::new(std::io::Cursor::new(bytes)).unwrap();
+        let mut converter = DsfToPcm::new(std::io::Cursor::new(bytes.clone())).unwrap();
         let pcm = converter.process_next_block().unwrap().unwrap();
         assert_eq!(pcm.left.len(), pcm.right.len());
         assert!(pcm.left.iter().chain(&pcm.right).all(|v| v.is_finite()));
@@ -696,6 +696,13 @@ mod tests {
         let tail = converter.flush().unwrap();
         assert_eq!(tail.left.len(), tail.right.len());
         assert!(tail.left.iter().chain(&tail.right).all(|v| v.is_finite()));
+
+        let aligned = DsfToPcm::new(std::io::Cursor::new(bytes))
+            .unwrap().convert_aligned().unwrap();
+        assert_eq!(aligned.sample_rate_hz, 192_000);
+        assert_eq!(aligned.left.len(), 1);
+        assert_eq!(aligned.right.len(), 1);
+        assert!(aligned.group_delay_compensated);
     }
 
     #[test]

@@ -12,7 +12,7 @@
 - Independent left/right stereo DSP states and deterministic frame → left phases → right phases ordering.
 - FIR reconstruction/decimation and finite-stream tail flushing.
 - Stateful PCM stereo to BDS1 encoder API with declared frame-count validation.
-- Experimental DSD 10/147 rational low-pass resampler, streaming stereo DSF reader/deinterleaver, LSB-first byte unpacking, and independent stereo contexts.
+- Experimental DSD 10/147 rational low-pass resampler, streaming stereo DSF reader/deinterleaver, LSB-first byte unpacking, independent stereo contexts, and whole-file fractional-delay compensation/duration trimming.
 - Minimal wasm-bindgen API exposing bounded PCM blocks and BDS1 finalization.
 - Tests for chunk continuity, stereo independence, filter design, flush, radix-3 packing, file parsing, CRC and stream reading.
 
@@ -30,7 +30,7 @@ These are implementation milestones, not audio-quality certification. Current me
 1. Correct low-level tracking, noise floor, idle behavior, THD+N and BDS8 tracking.
 2. Expand independent measurements: stereo crosstalk, channel balance, passband response, true peak, silence/DC, long broadband records and source-rate extremes.
 3. Establish Python/Rust golden-vector parity for FIR taps, interpolated samples, symbols, reconstruction, flush tails and packed bytes.
-4. Complete DSD/DSF import: implement fractional-delay compensation, exact duration trimming, metadata provenance, and full-rate quality tests. A streaming stereo DSF reader is now connected to the experimental 10/147 converter.
+4. Complete DSD/DSF import: add bounded-memory spooling, metadata provenance, and full-rate quality tests. DSF parsing, stereo deinterleaving, 10/147 conversion, fractional-delay compensation and nominal duration trimming now exist in an experimental whole-file path.
 5. Finish WebAssembly packaging and browser-target tests. The wasm-bindgen API and target compile check exist; browser bundle validation is still being repaired.
 6. Build browser workers, bounded streaming, file input/output, progress/cancellation, output-rate reporting and AudioWorklet playback.
 7. Validate legacy BDS1 fixtures and cross-reader interoperability. Complete objective and listening tests before quality or bit-perfect claims.
