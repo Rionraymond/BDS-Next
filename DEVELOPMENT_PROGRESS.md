@@ -257,3 +257,11 @@ After each completed roadmap step, update this file with date, commit, implement
 - Added regression coverage for all sweep points, finite measurements, input bounds, no clipping/overload, and invalid amplitude scales. Updated `docs/MODULATOR_INTERMOD.md`.
 - Validation pending GitHub Actions. The prior single-level characterization passed in run #138 (`52286816167`); its full run measured BDS4 IM3 upper at about -84.72 dB and worst non-fundamental in-band spur at -68.39 dB relative to the larger fundamental. BDS8 measured IM3 upper at about -95.26 dB and worst in-band spur at -71.48 dB. These are raw ternary-stream bins only, not reconstructed audio IMD or codec quality.
 - Next: inspect amplitude-dependent behavior after CI, then design a frequency-position sweep and broadband PSD/alias measurements before any coefficient tuning.
+
+
+### Raw-symbol frequency/amplitude PSD matrix (2026-12-28)
+- Extended two-tone amplitude-sweep validation: CI run #140 (`52287749341`) passed the full Rust/Python test workflow. Run #141 exposed a test-only floating-point boundary issue: the exact mathematical bound 0.48 was represented as 0.48000000000000004. The assertion now includes a 1e-12 numerical tolerance; no DSP behavior was changed by this correction.
+- Added `tools/measure_modulator_psd.py` and tests. The new deterministic matrix covers both profiles, five coherent tone positions (7%, 16%, 27%, 36%, 45% of source Nyquist), and six amplitudes (0.001 through 0.50 FS), for 60 raw-symbol cases.
+- The runner integrates one-sided PSD separately below/above source Nyquist after excluding DC and the exact coherent fundamental. It reports residual RMS, relative levels, strongest non-fundamental bins, loop-state peaks, and overload/clipping counters.
+- Added `docs/MODULATOR_PSD.md` and a CI step. Validation is pending; no PSD results or fidelity conclusions are recorded until the full run completes.
+- This stage is still raw ternary-symbol analysis. It does not measure reconstructed PCM noise, standardized audio-band noise, or production codec quality. Next: validate CI, inspect whether the frequency/level matrix reveals instability or in-band weaknesses, and only then design controlled coefficient comparisons.
