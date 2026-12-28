@@ -653,6 +653,7 @@ pub struct DsfToPcm<R: Read> {
     left_aligner: FractionalDelayStream,
     right_aligner: FractionalDelayStream,
     mode: DsfPcmMode,
+    aligned_flushed: bool,
 }
 impl<R: Read> DsfToPcm<R> {
     pub fn new(input: R) -> Result<Self, DsdError> {
@@ -662,7 +663,10 @@ impl<R: Read> DsfToPcm<R> {
         let frames = reader.info.nominal_pcm_frames;
         let left_aligner = FractionalDelayStream::new(delay, frames)?;
         let right_aligner = FractionalDelayStream::new(delay, frames)?;
-        Ok(Self { reader, converter, left_aligner, right_aligner, mode: DsfPcmMode::Unset })
+        Ok(Self {
+            reader, converter, left_aligner, right_aligner,
+            mode: DsfPcmMode::Unset, aligned_flushed: false,
+        })
     }
 
     /// Causal PCM block API. Do not mix this with the aligned block API.
@@ -678,6 +682,7 @@ impl<R: Read> DsfToPcm<R> {
     /// Delay-compensated PCM blocks with a fixed-size fractional-delay buffer.
     /// Empty output blocks are valid while the 24-sample look-ahead fills.
     pub fn process_next_aligned_block(&mut self) -> Result<Option<StereoDsdPcmBlock>, DsdError> {
+        if self.aligned_flushed { return Err(DsdError::ProcessAfterFlush); }
         if self.mode == DsfPcmMode::Raw { return Err(DsdError::MixedPcmModes); }
         self.mode = DsfPcmMode::Aligned;
         match self.reader.read_next_bits_block()? {
@@ -707,6 +712,12 @@ impl<R: Read> DsfToPcm<R> {
     pub fn flush_aligned(&mut self) -> Result<StereoDsdPcmBlock, DsdError> {
         if self.mode == DsfPcmMode::Raw { return Err(DsdError::MixedPcmModes); }
         if self.reader.remaining_bits != 0 { return Err(DsdError::InputNotExhausted); }
+        if self.aligned_flushed {
+            return Ok(StereoDsdPcmBlock {
+                left: Vec::new(), right: Vec::new(),
+                input_bits_processed_per_channel: self.reader.info.sample_count_per_channel,
+            });
+        }
         self.mode = DsfPcmMode::Aligned;
         let causal_tail = self.converter.flush()?;
         let mut left = self.left_aligner.process(&causal_tail.left)?;
@@ -714,6 +725,7 @@ impl<R: Read> DsfToPcm<R> {
         left.extend(self.left_aligner.finish()?);
         right.extend(self.right_aligner.finish()?);
         if left.len() != right.len() { return Err(DsdError::CounterOverflow); }
+        self.aligned_flushed = true;
         Ok(StereoDsdPcmBlock {
             left, right, input_bits_processed_per_channel: causal_tail.input_bits_processed_per_channel,
         })
