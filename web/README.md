@@ -1,10 +1,11 @@
 # BDS-Next Studio
 
-Experimental browser application for encoding stereo PCM WAV and stereo DSF into the existing BDS1 v1 .bds container.
+Experimental browser application for encoding stereo PCM WAV and stereo DSF into the existing BDS1 v1 .bds container, and decoding BDS1 files back to PCM WAV.
 
 ## Current input support
 
 - RIFF/WAVE, integer PCM only: stereo, 16-bit or 24-bit. Native WAV sample rate and source bit depth are preserved in the BDS1 header.
+- BDS1 v1 .bds input can be decoded to stereo PCM WAV at the stored sample rate and 16/24-bit depth. CRC32, Radix-3 padding, metadata, and frame geometry are checked by the Rust decoder. The first reconstruction boundary window remains experimental; WAV quantization uses rounding without dither.
 - DSF, stereo 1-bit DSD64/DSD128/DSD256/DSD512. The worker reads DSF channel-block pairs incrementally, unpacks LSB-first DSD bits, applies the rational 10/147 conversion with bounded fractional-delay alignment, then encodes as BDS8 / OSR64.
 - PCM profile selection: BDS4 / OSR32 for 44.1–96 kHz; BDS8 / OSR64 outside that range. DSF-derived PCM always uses BDS8.
 - WAV processing uses 2,048-frame worker blocks. DSF processing uses the DSF per-channel block geometry and does not buffer the full source or converted PCM file.
@@ -39,4 +40,4 @@ The browser uses the streaming Rust BDS writer. In Chrome/Edge, a user-selected 
 
 The DSF worker validates stereo channel-block geometry before processing, and it sends each left/right block pair to a stateful WebAssembly converter. A bounded 48-tap fractional-delay queue compensates the DSD-to-PCM FIR delay; the converter emits exactly the nominal 10/147 PCM duration. The DSF source rate, bit count, FIR edges, attenuation target, and delay are recorded in JSON metadata.
 
-The DSP coefficients remain experimental. Measured low-level tracking and reconstructed-PCM transparency are not approved for a high-resolution release. Successful encoding does not imply lossless, transparent, or bit-perfect output.
+The decoder returns the exact declared PCM frame count but its initial reconstruction boundary window is not yet qualified for transparent restoration. It applies no dither when converting normalized f64 samples back to integer WAV. The DSP coefficients remain experimental. Measured low-level tracking and reconstructed-PCM transparency are not approved for a high-resolution release. Successful encoding does not imply lossless, transparent, or bit-perfect output.

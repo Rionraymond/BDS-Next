@@ -21,12 +21,19 @@ function setStatus(message, details = "") {
 function isDsfFile(file) {
   return Boolean(file?.name?.toLowerCase().endsWith(".dsf"));
 }
+function isBdsFile(file) {
+  return Boolean(file?.name?.toLowerCase().endsWith(".bds"));
+}
+function isDecodeOperation(file) {
+  return isBdsFile(file);
+}
 function setRunning(value) {
   running = value;
   encodeButton.disabled = value || !selectedFile;
   cancelButton.disabled = !value;
   fileInput.disabled = value;
-  profileInput.disabled = value || isDsfFile(selectedFile);
+  profileInput.disabled = value || isDsfFile(selectedFile) || isBdsFile(selectedFile);
+  encodeButton.textContent = isDecodeOperation(selectedFile) ? "Decode to WAV" : "Encode .bds";
 }
 function clearDownload() {
   if (outputUrl) URL.revokeObjectURL(outputUrl);
@@ -40,14 +47,18 @@ fileInput.addEventListener("change", () => {
   clearDownload();
   progressBar.style.width = "0%";
   encodeButton.disabled = !selectedFile || running;
-  profileInput.disabled = running || isDsfFile(selectedFile);
+  profileInput.disabled = running || isDsfFile(selectedFile) || isBdsFile(selectedFile);
+  encodeButton.textContent = isDecodeOperation(selectedFile) ? "Decode to WAV" : "Encode .bds";
   if (selectedFile) {
-    setStatus(
-      isDsfFile(selectedFile) ? "Ready to inspect DSF header." : "Ready to inspect WAV header.",
-      isDsfFile(selectedFile) ? `${selectedFile.name} · BDS8 OSR64` : selectedFile.name,
-    );
+    if (isBdsFile(selectedFile)) {
+      setStatus("Ready to validate BDS1 and decode to WAV.", selectedFile.name);
+    } else if (isDsfFile(selectedFile)) {
+      setStatus("Ready to inspect DSF header.", `${selectedFile.name} · BDS8 OSR64`);
+    } else {
+      setStatus("Ready to inspect WAV header.", selectedFile.name);
+    }
   } else {
-    setStatus("Select a WAV or stereo DSF file to begin.");
+    setStatus("Select WAV, stereo DSF, or BDS1 audio to begin.");
   }
 });
 
@@ -59,12 +70,16 @@ encodeButton.addEventListener("click", async () => {
   let outputHandle = null;
   if (typeof window.showSaveFilePicker === "function") {
     try {
-      const base = selectedFile.name.replace(/\.(wav|dsf)$/i, "") || "audio";
+      const decoding = isDecodeOperation(selectedFile);
+      const base = selectedFile.name.replace(/\.(wav|dsf|bds)$/i, "") || "audio";
+      const extension = decoding ? "wav" : "bds";
       outputHandle = await window.showSaveFilePicker({
-        suggestedName: `${base}.bds`,
+        suggestedName: `${base}.${extension}`,
         types: [{
-          description: "BDS audio",
-          accept: { "application/octet-stream": [".bds"] },
+          description: decoding ? "PCM WAV audio" : "BDS audio",
+          accept: decoding
+            ? { "audio/wav": [".wav"] }
+            : { "application/octet-stream": [".bds"] },
         }],
       });
     } catch (error) {
@@ -76,13 +91,36 @@ encodeButton.addEventListener("click", async () => {
 
   worker = new Worker(new URL("./encoder.worker.js", import.meta.url), { type: "module" });
   setRunning(true);
-  setStatus(outputHandle ? "Starting streaming WebAssembly encoder…" : "Starting WebAssembly encoder…");
+  const decoding = isDecodeOperation(selectedFile);
+  setStatus(
+    outputHandle
+      ? (decoding ? "Starting streaming WebAssembly decoder…" : "Starting streaming WebAssembly encoder…")
+      : (decoding ? "Starting WebAssembly decoder…" : "Starting WebAssembly encoder…"),
+  );
   worker.onmessage = (event) => {
     const message = event.data;
     if (message.type === "progress") {
       progressBar.style.width = `${message.percent.toFixed(1)}%`;
-      setStatus(`Encoding… ${message.percent.toFixed(1)}%`, message.detail);
+      setStatus(`${message.operation === "decode" ? "Decoding" : "Encoding"}… ${message.percent.toFixed(1)}%`, message.detail);
     } else if (message.type === "done") {
+      if (message.operation === "decode") {
+        if (message.savedDirectly) {
+          setStatus("Decoding complete and saved directly to disk.", `${message.fileName} · ${message.sizeLabel} · ${message.detail}`);
+        } else {
+          const base = selectedFile.name.replace(/\.(wav|dsf|bds)$/i, "");
+          outputUrl = URL.createObjectURL(message.blob);
+          downloadLink.href = outputUrl;
+          downloadLink.download = `${base}.wav`;
+          downloadLink.textContent = `Download ${base}.wav (${message.sizeLabel})`;
+          downloadLink.hidden = false;
+          setStatus("Decoding complete.", message.detail);
+        }
+        progressBar.style.width = "100%";
+        setRunning(false);
+        worker.terminate();
+        worker = null;
+        return;
+      }
       const leftOverloads = message.stats.left.overload_count;
       const rightOverloads = message.stats.right.overload_count;
       const overloadSummary = `Overload count L/R: ${leftOverloads}/${rightOverloads}`;
@@ -95,7 +133,7 @@ encodeButton.addEventListener("click", async () => {
         );
       } else {
         outputUrl = URL.createObjectURL(message.blob);
-        const base = selectedFile.name.replace(/\.(wav|dsf)$/i, "");
+        const base = selectedFile.name.replace(/\.(wav|dsf|bds)$/i, "");
         downloadLink.href = outputUrl;
         downloadLink.download = `${base}.bds`;
         downloadLink.textContent = `Download ${base}.bds (${message.sizeLabel})`;
@@ -112,12 +150,12 @@ encodeButton.addEventListener("click", async () => {
       worker.terminate();
       worker = null;
     } else if (message.type === "cancelled") {
-      setStatus("Encoding cancelled.");
+      setStatus("Processing cancelled.");
       setRunning(false);
       worker.terminate();
       worker = null;
     } else if (message.type === "error") {
-      setStatus("Encoding failed.", message.message);
+      setStatus("Processing failed.", message.message);
       setRunning(false);
       worker.terminate();
       worker = null;

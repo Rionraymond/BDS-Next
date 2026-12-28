@@ -1,6 +1,8 @@
-import init, { WasmBdsStreamEncoder, WasmDsdBdsBlockEncoder } from "../pkg/bds_core.js";
+import init, { WasmBdsStreamEncoder, WasmDsdBdsBlockEncoder, WasmBdsBlockDecoder } from "../pkg/bds_core.js";
 import { parseWavHeader, decodePcmChunk } from "./wav.js";
 import { parseDsfHeader, readDsfChannelBlockPair } from "./dsf.js";
+import { parseBdsHeader } from "./bds.js";
+import { makePcmWavHeader, encodePcmBlock, finalizeWavFile } from "./wav-output.js";
 import { finalizeBdsFile } from "./output.js";
 
 let cancelRequested = false;
@@ -13,6 +15,17 @@ async function inspectWav(file) {
 async function inspectDsf(file) {
   const headerBytes = await file.slice(0, 92).arrayBuffer();
   return parseDsfHeader(headerBytes, file.size);
+}
+
+async function inspectBds(file) {
+  const headerBytes = new Uint8Array(await file.slice(0, 44).arrayBuffer());
+  if (headerBytes.byteLength !== 44) throw new Error("BDS1 header is truncated.");
+  const metadataSize = new DataView(headerBytes.buffer, headerBytes.byteOffset, 44).getUint32(40, true);
+  if (metadataSize === 0 || metadataSize > 1024 * 1024) {
+    throw new Error("BDS1 metadata size is invalid.");
+  }
+  const metadataBytes = new Uint8Array(await file.slice(44, 44 + metadataSize).arrayBuffer());
+  return parseBdsHeader(headerBytes, metadataBytes, file.size);
 }
 
 function formatBytes(bytes) {
@@ -341,8 +354,151 @@ async function encodeDsf({ file, outputHandle }) {
   }
 }
 
+async function decodeBds({ file, outputHandle }) {
+  cancelRequested = false;
+  let decoder = null;
+  let writable = null;
+  let opfsDirectory = null;
+  let opfsName = null;
+  let opfsHandle = null;
+  try {
+    await init();
+    const bds = await inspectBds(file);
+    const wavHeader = makePcmWavHeader(bds.sampleRate, bds.bitDepth, bds.frameCount);
+    const dataBytes = bds.frameCount * 2 * (bds.bitDepth / 8);
+    const estimatedSize = wavHeader.byteLength + dataBytes;
+    const memoryLimit = 256 * 1024 * 1024;
+    const chunks = [];
+    if (outputHandle) {
+      writable = await outputHandle.createWritable();
+      await writable.write(wavHeader);
+    } else if (navigator.storage && typeof navigator.storage.getDirectory === "function") {
+      try {
+        opfsDirectory = await navigator.storage.getDirectory();
+        opfsName = `bds-next-${crypto.randomUUID()}.wav.tmp`;
+        opfsHandle = await opfsDirectory.getFileHandle(opfsName, { create: true });
+        writable = await opfsHandle.createWritable();
+        await writable.write(wavHeader);
+      } catch (_) {
+        if (writable) {
+          try { await writable.abort(); } catch (_) { /* fall back to memory */ }
+        }
+        if (opfsDirectory && opfsName) {
+          try { await opfsDirectory.removeEntry(opfsName); } catch (_) { /* best-effort cleanup */ }
+        }
+        writable = null;
+        opfsDirectory = null;
+        opfsName = null;
+        opfsHandle = null;
+      }
+    }
+    if (!writable) {
+      if (estimatedSize > memoryLimit) {
+        throw new Error(
+          `Estimated WAV output is ${formatBytes(estimatedSize)}. This browser has no file-save or OPFS spool API; memory fallback is limited to 256 MiB.`,
+        );
+      }
+      chunks.push(wavHeader);
+    }
+
+    decoder = new WasmBdsBlockDecoder(bds.headerBytes, bds.metadataBytes);
+    const payloadChunkSize = 64 * 1024;
+    let framesWritten = 0;
+    for (let offset = 0; offset < bds.payloadSize; offset += payloadChunkSize) {
+      if (cancelRequested) {
+        decoder.abort();
+        if (writable) await writable.abort();
+        if (opfsDirectory && opfsName) {
+          try { await opfsDirectory.removeEntry(opfsName); } catch (_) { /* best-effort cleanup */ }
+        }
+        self.postMessage({ type: "cancelled" });
+        return;
+      }
+      const count = Math.min(payloadChunkSize, bds.payloadSize - offset);
+      const bytes = new Uint8Array(await file.slice(
+        bds.payloadOffset + offset, bds.payloadOffset + offset + count,
+      ).arrayBuffer());
+      if (bytes.byteLength !== count) throw new Error("BDS1 payload is truncated.");
+      const pcm = decoder.process_payload_chunk(bytes);
+      if (pcm.length % 2 !== 0) throw new Error("BDS decoder returned an incomplete stereo PCM frame.");
+      const pcmBytes = encodePcmBlock(pcm, bds.bitDepth);
+      framesWritten += pcm.length / 2;
+      if (framesWritten > bds.frameCount) throw new Error("BDS decoder exceeded the declared frame count.");
+      if (writable) {
+        if (pcmBytes.byteLength) await writable.write(pcmBytes);
+      } else if (pcmBytes.byteLength) {
+        chunks.push(pcmBytes);
+      }
+      const percent = ((offset + count) / bds.payloadSize) * 100;
+      self.postMessage({
+        type: "progress", percent,
+        operation: "decode",
+        detail: `BDS1 v1 · ${bds.osr === 32 ? "BDS4" : "BDS8"} · ${bds.sampleRate.toLocaleString()} Hz · payload ${offset + count}/${bds.payloadSize} bytes`,
+      });
+    }
+
+    if (cancelRequested) {
+      decoder.abort();
+      if (writable) await writable.abort();
+      if (opfsDirectory && opfsName) {
+        try { await opfsDirectory.removeEntry(opfsName); } catch (_) { /* best-effort cleanup */ }
+      }
+      self.postMessage({ type: "cancelled" });
+      return;
+    }
+
+    const tail = decoder.finish();
+    if (tail.length % 2 !== 0) throw new Error("BDS decoder returned an incomplete final stereo frame.");
+    const tailBytes = encodePcmBlock(tail, bds.bitDepth);
+    framesWritten += tail.length / 2;
+    if (framesWritten !== bds.frameCount
+        || decoder.frames_emitted() !== BigInt(bds.frameCount)) {
+      throw new Error("BDS decoder output frame count does not match the BDS1 header.");
+    }
+    if (writable) {
+      if (tailBytes.byteLength) await writable.write(tailBytes);
+      await finalizeWavFile(writable, wavHeader);
+      writable = null;
+      const detail = `Decoded to stereo PCM WAV · ${bds.sampleRate.toLocaleString()} Hz · ${bds.bitDepth}-bit · ${bds.frameCount.toLocaleString()} frames · BDS1 CRC32 verified · no dither`;
+      if (outputHandle) {
+        self.postMessage({
+          type: "done", operation: "decode", savedDirectly: true,
+          fileName: outputHandle.name, sizeLabel: formatBytes(estimatedSize), detail,
+        });
+      } else {
+        const blob = await opfsHandle.getFile();
+        try { await opfsDirectory.removeEntry(opfsName); } catch (_) { /* File snapshot remains available */ }
+        opfsDirectory = null;
+        opfsName = null;
+        opfsHandle = null;
+        self.postMessage({
+          type: "done", operation: "decode", blob,
+          sizeLabel: formatBytes(blob.size), detail: `${detail} · streamed through temporary OPFS storage`,
+        });
+      }
+    } else {
+      const blob = new Blob(chunks, { type: "audio/wav" });
+      self.postMessage({
+        type: "done", operation: "decode", blob,
+        sizeLabel: formatBytes(blob.size),
+        detail: `Decoded to stereo PCM WAV · ${bds.sampleRate.toLocaleString()} Hz · ${bds.bitDepth}-bit · ${bds.frameCount.toLocaleString()} frames · BDS1 CRC32 verified · no dither`,
+      });
+    }
+  } catch (error) {
+    decoder?.abort();
+    if (writable) {
+      try { await writable.abort(); } catch (_) { /* preserve original error */ }
+    }
+    if (opfsDirectory && opfsName) {
+      try { await opfsDirectory.removeEntry(opfsName); } catch (_) { /* best-effort cleanup */ }
+    }
+    throw error;
+  }
+}
+
 async function encode(message) {
   const fileName = message.file?.name?.toLowerCase() ?? "";
+  if (fileName.endsWith(".bds")) return decodeBds(message);
   if (fileName.endsWith(".dsf")) return encodeDsf(message);
   return encodeWav(message);
 }
