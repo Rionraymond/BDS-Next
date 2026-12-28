@@ -714,6 +714,63 @@ mod tests {
         assert_eq!(tail.left.len(), tail.right.len());
     }
 
+    fn dsf_prefix(
+        sample_rate: u32, channels: u32, block_size: u32,
+        sample_count: u64, data_chunk_size: u64,
+    ) -> Vec<u8> {
+        let file_size = 28 + 52 + data_chunk_size;
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(b"DSD ");
+        bytes.extend_from_slice(&28u64.to_le_bytes());
+        bytes.extend_from_slice(&file_size.to_le_bytes());
+        bytes.extend_from_slice(&0u64.to_le_bytes());
+        bytes.extend_from_slice(b"fmt ");
+        bytes.extend_from_slice(&52u64.to_le_bytes());
+        bytes.extend_from_slice(&1u32.to_le_bytes());
+        bytes.extend_from_slice(&0u32.to_le_bytes());
+        bytes.extend_from_slice(&2u32.to_le_bytes());
+        bytes.extend_from_slice(&channels.to_le_bytes());
+        bytes.extend_from_slice(&sample_rate.to_le_bytes());
+        bytes.extend_from_slice(&1u32.to_le_bytes());
+        bytes.extend_from_slice(&sample_count.to_le_bytes());
+        bytes.extend_from_slice(&block_size.to_le_bytes());
+        bytes.extend_from_slice(&0u32.to_le_bytes());
+        bytes.extend_from_slice(b"data");
+        bytes.extend_from_slice(&data_chunk_size.to_le_bytes());
+        bytes
+    }
+
+    #[test]
+    fn dsf_reader_rejects_malformed_headers_and_truncated_blocks() {
+        assert!(matches!(
+            DsfReader::new(std::io::Cursor::new(vec![0u8; 10])),
+            Err(DsdError::TruncatedDsf)
+        ));
+        let bad_channels = dsf_prefix(2_822_400, 1, 4, 8, 20);
+        assert!(matches!(
+            DsfReader::new(std::io::Cursor::new(bad_channels)),
+            Err(DsdError::InvalidDsf)
+        ));
+        let huge_block = dsf_prefix(2_822_400, 2, 1_048_577, 8, 2_097_166);
+        assert!(matches!(
+            DsfReader::new(std::io::Cursor::new(huge_block)),
+            Err(DsdError::InvalidDsf)
+        ));
+        let unsupported_rate = dsf_prefix(2_400_000, 2, 4, 8, 20);
+        assert!(matches!(
+            DsfReader::new(std::io::Cursor::new(unsupported_rate)),
+            Err(DsdError::UnsupportedNativeRate)
+        ));
+        let wrong_data_size = dsf_prefix(2_822_400, 2, 4, 8, 19);
+        assert!(matches!(
+            DsfReader::new(std::io::Cursor::new(wrong_data_size)),
+            Err(DsdError::InvalidDsf)
+        ));
+        let truncated = dsf_prefix(2_822_400, 2, 4, 8, 20);
+        let mut reader = DsfReader::new(std::io::Cursor::new(truncated)).unwrap();
+        assert!(matches!(reader.read_next_bits_block(), Err(DsdError::TruncatedDsf)));
+    }
+
     #[test]
     fn dsf_reader_parses_stereo_blocks_and_discards_padding() {
         let mut bytes = Vec::new();
