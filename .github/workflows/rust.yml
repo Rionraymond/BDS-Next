@@ -1,4 +1,4 @@
-name: Rust CI
+name: Rust CI # BDS1 v1 .bds compatibility checks
 
 on:
   push:
