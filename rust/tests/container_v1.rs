@@ -152,3 +152,34 @@ fn writer_rejects_non_neutral_padding_and_wrong_frame_total() {
     assert!(writer.write_chunk(1, &[120u8; 13]).is_err());
     assert!(writer.finalize().is_err());
 }
+
+#[test]
+fn streaming_reader_reads_chunk_into_caller_buffer() {
+    use bdsn_core::BdsnStreamReader;
+    use std::io::Cursor;
+
+    let bytes = minimal_valid_bdsn();
+    let mut reader = BdsnStreamReader::new(Cursor::new(bytes)).unwrap();
+    assert_eq!(reader.metadata_bytes().len(), 48);
+    let mut payload = [0u8; 13];
+    let chunk = reader.read_next_chunk(&mut payload).unwrap().unwrap();
+    assert_eq!(chunk.sequence, 0);
+    assert_eq!(chunk.first_frame, 0);
+    assert_eq!(chunk.frame_count, 1);
+    assert_eq!(chunk.payload_length, 13);
+    assert_eq!(payload, [121u8; 13]);
+    assert!(reader.read_next_chunk(&mut payload).unwrap().is_none());
+    reader.finish().unwrap();
+}
+
+#[test]
+fn streaming_reader_rejects_truncated_payload() {
+    use bdsn_core::BdsnStreamReader;
+    use std::io::Cursor;
+
+    let mut bytes = minimal_valid_bdsn();
+    bytes.pop();
+    let mut reader = BdsnStreamReader::new(Cursor::new(bytes)).unwrap();
+    let mut payload = [0u8; 13];
+    assert!(reader.read_next_chunk(&mut payload).is_err());
+}
