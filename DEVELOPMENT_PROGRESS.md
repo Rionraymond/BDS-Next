@@ -116,3 +116,11 @@ After each completed roadmap step, update this file with date, commit, implement
 - Documented candidate resource estimates and limitations in `docs/FIR_CANDIDATE_DESIGN.md`. No filter has been approved or connected to a production encoder.
 - Added a regression test requiring the default 80 dB candidates to measure at least 79.5 dB stopband attenuation and less than 0.01 dB passband ripple on the denser sweep. GitHub Actions run `52276611495` passed formatting, Rust tests, Clippy, and the complete Python test suite.
 
+### 20 kHz passband requirement adopted (2026-12-28)
+- User confirmed that the design must retain a 20 kHz response at 44.1 kHz PCM input.
+- Updated the exploratory FIR generator defaults from 0.90/1.10 to 0.95/1.05 of input Nyquist, retaining the 80 dB design target.
+- Added a direct complex-response regression test at 20 kHz for both OSR32 and OSR64. The current candidate calculation gives approximately -0.00041 dB at 20 kHz for both profiles; this is a filter-candidate calculation, not end-to-end BDS response validation.
+- Updated cost tests and candidate documentation: OSR32 now has 3,211 taps; OSR64 has 6,421 taps. Estimated stereo arithmetic at 48 kHz is approximately 0.3083 and 0.6164 GMAC/s respectively. At BDS8 1.536 MHz input the estimate is approximately 19.725 GMAC/s stereo.
+- Updated `docs/DSP_SPEC.md` with the 20 kHz requirement and explicitly required end-to-end verification before claiming it is preserved.
+- These changes are awaiting CI. FIR remains exploratory and is not yet connected to the production encoder.
+
