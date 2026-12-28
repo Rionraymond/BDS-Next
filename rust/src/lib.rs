@@ -157,7 +157,8 @@ impl<R:Read+Seek>BdsStreamReader<R>{
         let mut mb=vec![0u8;header.metadata_size as usize];input.read_exact(&mut mb).map_err(|_|Error::Truncated("BDS1 metadata"))?;
         let metadata:Value=serde_json::from_slice(&mb).map_err(|_|Error::Invalid("BDS1 JSON metadata"))?;
         validate_metadata(&header,&metadata)?;
-        Ok(Self{input,header,metadata,payload_remaining:header.payload_size,crc:0xffff_ffff,last_byte:None})
+        let payload_remaining=header.payload_size;
+        Ok(Self{input,header,metadata,payload_remaining,crc:0xffff_ffff,last_byte:None})
     }
     pub fn read_payload_chunk(&mut self,buffer:&mut[u8])->Result<usize,Error>{
         if self.payload_remaining==0{return Ok(0);}
@@ -179,6 +180,7 @@ impl<R:Read+Seek>BdsStreamReader<R>{
 
 fn u16le(b:&[u8],o:usize)->u16{u16::from_le_bytes([b[o],b[o+1]])}
 fn u32le(b:&[u8],o:usize)->u32{u32::from_le_bytes(b[o..o+4].try_into().unwrap())}
+fn u64le(b:&[u8],o:usize)->u64{u64::from_le_bytes(b[o..o+8].try_into().unwrap())}
 fn put16(b:&mut[u8],o:usize,v:u16){b[o..o+2].copy_from_slice(&v.to_le_bytes());}
 fn put32(b:&mut[u8],o:usize,v:u32){b[o..o+4].copy_from_slice(&v.to_le_bytes());}
 fn put64(b:&mut[u8],o:usize,v:u64){b[o..o+8].copy_from_slice(&v.to_le_bytes());}
