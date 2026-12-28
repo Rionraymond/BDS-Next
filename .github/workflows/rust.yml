@@ -50,6 +50,8 @@ jobs:
       - name: Run WebAssembly BDS1 smoke test
         working-directory: web
         run: node test/wasm-smoke.mjs
+      - name: Validate WASM output with independent Python BDS1 reader
+        run: python3 ../tools/validate_bds1_file.py /tmp/bds1-wasm-smoke.bds
       - name: Benchmark optimized Rust DSP pipeline
         working-directory: rust
         run: |

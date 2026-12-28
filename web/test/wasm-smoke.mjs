@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { initSync, WasmBdsEncoder, WasmBdsStreamEncoder } from "../pkg/bds_core.js";
 
 const wasm = readFileSync(new URL("../pkg/bds_core_bg.wasm", import.meta.url));
@@ -48,6 +48,7 @@ for (const byte of bytes.subarray(payloadOffset)) {
 }
 crc = (crc ^ 0xffffffff) >>> 0;
 if (crc !== storedCrc) throw new Error("payload CRC32 mismatch");
+writeFileSync("/tmp/bds1-wasm-smoke.bds", bytes);
 const metadata = JSON.parse(new TextDecoder().decode(bytes.subarray(44, payloadOffset)));
 if (metadata.codec !== "BDS" || metadata.profile !== "BDS4" || metadata.osr !== 32) {
   throw new Error("metadata identity mismatch");

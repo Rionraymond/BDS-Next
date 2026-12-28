@@ -8,7 +8,7 @@
 
 ### BDS1 container
 - Existing 44-byte BDS1 v1 header, UTF-8 JSON metadata, contiguous radix-3 payload, CRC32.
-- Full-slice parser, seekable incremental writer, bounded sequential reader, and a streaming header/CRC writer that emits a placeholder prefix plus a final 44-byte header patch.
+- Full-slice parser, seekable incremental writer, bounded sequential reader, streaming header/CRC writer, and an independent Python BDS1 reader for cross-checking real WASM-generated files.
 - OSR32/BDS4 and OSR64/BDS8 share the same container.
 - No .bdsn, no new container version, and no file-level chunk/index additions.
 
