@@ -132,6 +132,23 @@ impl<W:Write+Seek>BdsWriter<W>{
         sink.write_all(&meta).map_err(|_|Error::Io("write BDS1 metadata"))?;
         Ok(Self{sink,config,metadata:meta,payload_written:0,crc:0xffff_ffff,last_byte:None})
     }
+    /// Replace JSON metadata with an equal-length document after streaming data is known.
+    /// The BDS1 header and payload offsets remain unchanged.
+    pub fn replace_metadata(&mut self, metadata: &Value) -> Result<(), Error> {
+        let replacement = serde_json::to_vec(metadata)
+            .map_err(|_| Error::Invalid("BDS1 metadata serialization"))?;
+        if replacement.len() != self.metadata.len() || replacement.is_empty()
+            || replacement.len() > MAX_METADATA_SIZE {
+            return Err(Error::Invalid("BDS1 metadata replacement length"));
+        }
+        self.sink.seek(SeekFrom::Start(HEADER_SIZE as u64))
+            .map_err(|_| Error::Io("seek BDS1 metadata"))?;
+        self.sink.write_all(&replacement).map_err(|_| Error::Io("rewrite BDS1 metadata"))?;
+        self.sink.seek(SeekFrom::End(0)).map_err(|_| Error::Io("restore BDS1 output end"))?;
+        self.metadata = replacement;
+        Ok(())
+    }
+
     pub fn write_payload(&mut self,bytes:&[u8])->Result<(),Error>{
         let symbols=self.config.frame_count.checked_mul(self.config.channels as u64).and_then(|v|v.checked_mul(self.config.profile.osr() as u64)).ok_or(Error::Overflow("BDS1 writer symbol count"))?;
         let expected=symbols.div_ceil(5);
@@ -215,6 +232,21 @@ impl BdsStreamWriter {
     }
 
     pub fn metadata_size(&self) -> usize { self.metadata.len() }
+    pub fn metadata_bytes(&self) -> &[u8] { &self.metadata }
+
+    /// Replace metadata with an equal-length JSON document so external streamers
+    /// can patch the reserved metadata region without moving the payload.
+    pub fn replace_metadata(&mut self, metadata: &Value) -> Result<(), Error> {
+        let replacement = serde_json::to_vec(metadata)
+            .map_err(|_| Error::Invalid("BDS1 metadata serialization"))?;
+        if replacement.len() != self.metadata.len() || replacement.is_empty()
+            || replacement.len() > MAX_METADATA_SIZE {
+            return Err(Error::Invalid("BDS1 metadata replacement length"));
+        }
+        self.metadata = replacement;
+        Ok(())
+    }
+
     pub fn payload_written(&self) -> u64 { self.payload_written }
     pub fn expected_payload_size(&self) -> u64 { self.expected_payload }
 
