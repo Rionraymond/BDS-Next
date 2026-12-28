@@ -52,6 +52,35 @@ impl WasmBdsEncoder {
             .ok_or_else(|| JsValue::from_str("encoder is finalized or aborted"))
     }
 
+    /// Current channel statistics, including overloads and near-full-scale counts.
+    pub fn stats_json(&self) -> Result<String, JsValue> {
+        let encoder = self.inner.as_ref()
+            .ok_or_else(|| JsValue::from_str("encoder is finalized or aborted"))?;
+        let left = encoder.left_stats();
+        let right = encoder.right_stats();
+        let value = serde_json::json!({
+            "processed_frames": encoder.processed_frames(),
+            "declared_frames": encoder.declared_frames(),
+            "left": {
+                "symbols_processed": left.symbols_processed,
+                "near_full_scale_count": left.clipped_input_count,
+                "overload_count": left.overload_count,
+                "peak_state_1": left.peak_state_1,
+                "peak_state_2": left.peak_state_2,
+                "symbol_mean": left.symbol_mean()
+            },
+            "right": {
+                "symbols_processed": right.symbols_processed,
+                "near_full_scale_count": right.clipped_input_count,
+                "overload_count": right.overload_count,
+                "peak_state_1": right.peak_state_1,
+                "peak_state_2": right.peak_state_2,
+                "symbol_mean": right.symbol_mean()
+            }
+        });
+        serde_json::to_string(&value).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
     /// Finalize the BDS1 v1 header and return the complete .bds file bytes.
     pub fn finalize(&mut self) -> Result<Vec<u8>, JsValue> {
         let encoder = self.inner.take()

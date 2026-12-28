@@ -18,6 +18,13 @@ const encoder = new WasmBdsEncoder(
 encoder.process(left.subarray(0, 1), right.subarray(0, 1));
 encoder.process(left.subarray(1, 127), right.subarray(1, 127));
 encoder.process(left.subarray(127), right.subarray(127));
+const stats = JSON.parse(encoder.stats_json());
+if (stats.processed_frames !== frames || stats.declared_frames !== frames) {
+  throw new Error("WASM encoder frame statistics mismatch");
+}
+if (stats.left.symbols_processed !== frames * 32 || stats.right.symbols_processed !== frames * 32) {
+  throw new Error("WASM encoder symbol statistics mismatch");
+}
 const bytes = encoder.finalize();
 const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 const magic = String.fromCharCode(...bytes.subarray(0, 4));

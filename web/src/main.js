@@ -65,7 +65,15 @@ encodeButton.addEventListener("click", () => {
       downloadLink.textContent = `Download ${base}.bds (${message.sizeLabel})`;
       downloadLink.hidden = false;
       progressBar.style.width = "100%";
-      setStatus("Encoding complete.", message.detail);
+      const leftOverloads = message.stats.left.overload_count;
+      const rightOverloads = message.stats.right.overload_count;
+      const overloadSummary = `Overload count L/R: ${leftOverloads}/${rightOverloads}`;
+      setStatus(
+        leftOverloads + rightOverloads > 0
+          ? "Encoding finished with a DSP overload warning."
+          : "Encoding complete; no DSP overload was reported.",
+        `${message.detail} · ${overloadSummary}`,
+      );
       setRunning(false);
       worker.terminate();
       worker = null;

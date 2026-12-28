@@ -69,12 +69,14 @@ async function encode({ file, requestedProfile }) {
     self.postMessage({ type: "cancelled" });
     return;
   }
+  const stats = JSON.parse(encoder.stats_json());
   const bytes = encoder.finalize();
   const output = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
   self.postMessage({
     type: "done",
     bytes: output,
     sizeLabel: formatBytes(output.byteLength),
+    stats,
     detail: `${profile} · ${wav.sampleRate.toLocaleString()} Hz · ${wav.bitDepth}-bit · ${wav.frameCount.toLocaleString()} frames · BDS1 v1`,
   }, [output]);
 }
