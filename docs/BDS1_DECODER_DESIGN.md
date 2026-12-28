@@ -29,7 +29,7 @@ Legacy BDS1 files with neither boundary field remain readable through the prior 
 - Full deterministic waveform alignment against the full DSP reference with pre-roll priming and post-roll draining.
 - Per-channel pre-roll/post-roll decode/validation and malformed-hex rejection.
 - Full finite FIR boundary reconstruction parity for BDS4 and BDS8, including the final post-roll region.
-- Legacy metadata fallback when pre-roll is absent.
+- Legacy metadata fallback when both pre-roll and post-roll are absent.
 - Filter identity round-trip through JSON metadata.
 
 ## Release rule
