@@ -2,10 +2,14 @@ import init, { WasmBdsStreamEncoder, WasmDsdBdsBlockEncoder, WasmBdsBlockDecoder
 import { parseWavHeader, decodePcmChunk } from "./wav.js";
 import { parseDsfHeader, readDsfChannelBlockPair } from "./dsf.js";
 import { parseBdsHeader } from "./bds.js";
+import { validateBdsPayload } from "./bds-integrity.js";
 import { makePcmWavHeader, encodePcmBlock, finalizeWavFile, TpdfDither } from "./wav-output.js";
 import { finalizeBdsFile, patchBdsPrefix } from "./output.js";
 
 let cancelRequested = false;
+let playbackState = null;
+let playbackChain = Promise.resolve();
+let playbackErrorReported = false;
 
 async function inspectWav(file) {
   const headerBytes = await file.slice(0, Math.min(file.size, 1024 * 1024)).arrayBuffer();
@@ -31,6 +35,150 @@ async function inspectBds(file) {
 function formatBytes(bytes) {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
+}
+
+
+function abortPlaybackState() {
+  try { playbackState?.decoder?.abort?.(); } catch (_) { /* best-effort cleanup */ }
+  playbackState = null;
+}
+
+function toPlaybackBlock(pcm) {
+  if (!(pcm instanceof Float64Array) || pcm.length % 2 !== 0) {
+    throw new Error("BDS decoder returned an invalid stereo PCM block.");
+  }
+  const output = new Float32Array(pcm.length);
+  let clippedSamples = 0;
+  for (let index = 0; index < pcm.length; index += 1) {
+    const sample = pcm[index];
+    if (!Number.isFinite(sample)) throw new Error("BDS decoder produced non-finite audio.");
+    if (sample > 1 || sample < -1) clippedSamples += 1;
+    output[index] = Math.max(-1, Math.min(1, sample));
+  }
+  return { pcm: output, frames: output.length / 2, clippedSamples };
+}
+
+async function initializePlayback({ file, generation }) {
+  cancelRequested = false;
+  playbackErrorReported = false;
+  abortPlaybackState();
+  await init();
+  const bds = await inspectBds(file);
+  await validateBdsPayload(file, bds, {
+    onProgress: (fraction) => self.postMessage({
+      type: "playback-progress",
+      generation,
+      phase: "integrity",
+      percent: Math.round(fraction * 100),
+    }),
+    shouldCancel: () => cancelRequested,
+  });
+  if (cancelRequested) {
+    const error = new Error("Playback cancelled.");
+    error.name = "AbortError";
+    throw error;
+  }
+  const decoder = new WasmBdsBlockDecoder(bds.headerBytes, bds.metadataBytes);
+  playbackState = { file, bds, decoder, generation, framesEmitted: 0, clippedSamples: 0 };
+  self.postMessage({
+    type: "playback-ready",
+    generation,
+    info: {
+      sampleRate: bds.sampleRate,
+      bitDepth: bds.bitDepth,
+      osr: bds.osr,
+      frameCount: bds.frameCount,
+      payloadSize: bds.payloadSize,
+    },
+  });
+}
+
+async function decodePlaybackChunk({ generation, jobId, offset, count }) {
+  const state = playbackState;
+  if (!state || state.generation !== generation) throw new Error("Playback decoder is not initialized.");
+  if (cancelRequested) {
+    const error = new Error("Playback cancelled.");
+    error.name = "AbortError";
+    throw error;
+  }
+  const bytes = new Uint8Array(await state.file.slice(
+    state.bds.payloadOffset + offset,
+    state.bds.payloadOffset + offset + count,
+  ).arrayBuffer());
+  if (cancelRequested) {
+    const error = new Error("Playback cancelled.");
+    error.name = "AbortError";
+    throw error;
+  }
+  if (bytes.length !== count) throw new Error("BDS1 payload became truncated during playback.");
+  const decoded = state.decoder.process_payload_chunk(bytes);
+  const block = toPlaybackBlock(decoded);
+  state.framesEmitted += block.frames;
+  state.clippedSamples += block.clippedSamples;
+  self.postMessage({
+    type: "playback-chunk",
+    generation,
+    jobId,
+    payloadBytes: count,
+    frames: block.frames,
+    pcm: block.pcm,
+    clippedSamples: block.clippedSamples,
+  }, [block.pcm.buffer]);
+  self.postMessage({
+    type: "playback-progress",
+    generation,
+    phase: "decode",
+    percent: Math.min(99, Math.floor(((offset + count) / state.bds.payloadSize) * 100)),
+  });
+}
+
+async function finishPlayback({ generation }) {
+  const state = playbackState;
+  if (!state || state.generation !== generation) throw new Error("Playback decoder is not initialized.");
+  if (cancelRequested) {
+    const error = new Error("Playback cancelled.");
+    error.name = "AbortError";
+    throw error;
+  }
+  const tail = state.decoder.finish();
+  const block = toPlaybackBlock(tail);
+  state.framesEmitted += block.frames;
+  state.clippedSamples += block.clippedSamples;
+  if (block.frames > 0) {
+    self.postMessage({
+      type: "playback-tail",
+      generation,
+      frames: block.frames,
+      pcm: block.pcm,
+      clippedSamples: block.clippedSamples,
+    }, [block.pcm.buffer]);
+  }
+  const decoderFrames = state.decoder.frames_emitted();
+  if (state.framesEmitted !== state.bds.frameCount
+      || decoderFrames !== BigInt(state.bds.frameCount)) {
+    throw new Error("BDS decoder emitted a frame count different from the BDS1 header.");
+  }
+  self.postMessage({
+    type: "playback-done",
+    generation,
+    framesEmitted: state.framesEmitted,
+    clippedSamples: state.clippedSamples,
+    crcVerified: true,
+  });
+  playbackState = null;
+}
+
+function queuePlaybackTask(task, generation) {
+  playbackChain = playbackChain.then(task).catch((error) => {
+    if (playbackErrorReported) return;
+    playbackErrorReported = true;
+    abortPlaybackState();
+    if (cancelRequested || error?.name === "AbortError") {
+      self.postMessage({ type: "playback-cancelled", generation });
+    } else {
+      self.postMessage({ type: "error", generation, message: error?.message || String(error) });
+    }
+  });
 }
 
 async function encodeWav({ file, requestedProfile, outputHandle }) {
@@ -502,10 +650,27 @@ async function encode(message) {
 }
 
 self.addEventListener("message", (event) => {
-  if (event.data?.type === "cancel") {
+  const message = event.data;
+  if (message?.type === "cancel") {
     cancelRequested = true;
-  } else if (event.data?.type === "encode") {
-    encode(event.data).catch((error) => {
+    abortPlaybackState();
+  } else if (message?.type === "play-init") {
+    playbackChain = Promise.resolve().then(() => initializePlayback(message)).catch((error) => {
+      if (playbackErrorReported) return;
+      playbackErrorReported = true;
+      abortPlaybackState();
+      if (cancelRequested || error?.name === "AbortError") {
+        self.postMessage({ type: "playback-cancelled", generation: message.generation });
+      } else {
+        self.postMessage({ type: "error", generation: message.generation, message: error?.message || String(error) });
+      }
+    });
+  } else if (message?.type === "play-decode") {
+    queuePlaybackTask(() => decodePlaybackChunk(message), message.generation);
+  } else if (message?.type === "play-finish") {
+    queuePlaybackTask(() => finishPlayback(message), message.generation);
+  } else if (message?.type === "encode") {
+    encode(message).catch((error) => {
       self.postMessage({ type: "error", message: error?.message || String(error) });
     });
   }
