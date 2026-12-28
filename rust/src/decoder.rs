@@ -286,6 +286,7 @@ fn make_reconstructors(
     let mut left = TernaryReconstructor::new(design)?;
     let mut right = TernaryReconstructor::new(design)?;
     let delay_frames = delay_symbols / osr;
+    let post_roll = validate_guard_pair(metadata, delay_symbols)?;
     if let Some((pre_left, pre_right)) = decode_pre_roll(metadata, delay_symbols)? {
         let left_warmup = left.process(&pre_left)?.samples;
         let right_warmup = right.process(&pre_right)?.samples;
@@ -295,7 +296,6 @@ fn make_reconstructors(
         // Pre-roll supplies missing FIR history. The reconstruction group delay
         // is still trimmed across payload and tail to align source frame zero.
     }
-    let post_roll = decode_post_roll(metadata, delay_symbols)?;
     Ok((left, right, delay_frames, post_roll))
 }
 
