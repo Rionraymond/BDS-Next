@@ -112,6 +112,9 @@ impl<W:Write+Seek>BdsWriter<W>{
         if config.sample_rate==0||config.frame_count==0||!(1..=8).contains(&config.channels)||!matches!(config.bit_depth,16|24){return Err(Error::Invalid("BDS1 writer configuration"));}
         if config.profile==Profile::Bds4 && !(44_100..=96_000).contains(&config.sample_rate){return Err(Error::Invalid("BDS4 sample rate must be 44.1–96 kHz"));}
         if !metadata.is_object(){return Err(Error::Invalid("BDS1 metadata must be JSON object"));}
+        if let Some(value)=metadata.get("osr"){if value.as_u64()!=Some(config.profile.osr() as u64){return Err(Error::Invalid("BDS1 writer metadata OSR mismatch"));}}
+        if let Some(value)=metadata.get("profile"){let expected=match config.profile{Profile::Bds4=>"BDS4",Profile::Bds8=>"BDS8"};if value.as_str()!=Some(expected){return Err(Error::Invalid("BDS1 writer metadata profile mismatch"));}}
+        if let Some(value)=metadata.get("codec"){if value.as_str()!=Some("BDS"){return Err(Error::Invalid("BDS1 writer metadata codec identity"));}}
         let meta=serde_json::to_vec(metadata).map_err(|_|Error::Invalid("BDS1 metadata serialization"))?;
         if meta.is_empty()||meta.len()>MAX_METADATA_SIZE{return Err(Error::Invalid("BDS1 metadata size limit"));}
         let symbols=config.frame_count.checked_mul(config.channels as u64).and_then(|v|v.checked_mul(config.profile.osr() as u64)).ok_or(Error::Overflow("BDS1 writer symbol count"))?;
