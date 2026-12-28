@@ -5,14 +5,16 @@
 //! certification.
 
 use crate::dsp::{DspError, StereoEncoder};
+use crate::dsd::{dsd_rate_mapping, DsdError, DsfToPcm};
 use crate::modulator::{ModulatorStats, TernaryPacker};
 use crate::{BdsWriter, Error as ContainerError, Profile, WriterConfig};
 use serde_json::Value;
-use std::io::Cursor;
+use std::io::{Cursor, Read};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum EncoderError {
     Dsp(DspError),
+    Dsd(DsdError),
     Container(ContainerError),
     InvalidMetadata,
     FrameCountMismatch,
@@ -23,6 +25,7 @@ impl std::fmt::Display for EncoderError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Dsp(e) => write!(f, "DSP error: {e}"),
+            Self::Dsd(e) => write!(f, "DSD error: {e}"),
             Self::Container(e) => write!(f, "container error: {e}"),
             Self::InvalidMetadata => write!(f, "metadata must be an object with matching BDS identity"),
             Self::FrameCountMismatch => write!(f, "processed frame count does not match declared frame count"),
@@ -34,6 +37,9 @@ impl std::fmt::Display for EncoderError {
 impl std::error::Error for EncoderError {}
 impl From<DspError> for EncoderError {
     fn from(value: DspError) -> Self { Self::Dsp(value) }
+}
+impl From<DsdError> for EncoderError {
+    fn from(value: DsdError) -> Self { Self::Dsd(value) }
 }
 impl From<ContainerError> for EncoderError {
     fn from(value: ContainerError) -> Self { Self::Container(value) }
@@ -232,6 +238,80 @@ impl BdsStreamEncoder {
     }
 }
 
+
+/// High-level bounded-memory DSF → PCM → BDS8 stream encoder.
+/// It preserves the existing BDS1 v1 container and emits source/conversion
+/// provenance in JSON metadata. The caller reads all DSF blocks, flushes the
+/// DSD aligner, then optionally drains BDS interpolation before finalization.
+pub struct DsfBdsStreamEncoder<R: Read> {
+    dsf: DsfToPcm<R>,
+    bds: BdsStreamEncoder,
+    dsd_flushed: bool,
+}
+impl<R: Read> DsfBdsStreamEncoder<R> {
+    pub fn new(input: R, bit_depth: u8, mut metadata: Value) -> Result<Self, EncoderError> {
+        let dsf = DsfToPcm::new(input)?;
+        let info = dsf.reader.info;
+        let mapping = dsd_rate_mapping(info.sample_rate_hz)?;
+        let dsd_metadata = dsf.conversion_metadata()?;
+        let object = metadata.as_object_mut().ok_or(EncoderError::InvalidMetadata)?;
+        for key in ["source", "conversion"] {
+            let value = dsd_metadata.get(key).cloned().ok_or(EncoderError::InvalidMetadata)?;
+            if let Some(existing) = object.get(key) {
+                if existing != &value { return Err(EncoderError::InvalidMetadata); }
+            } else {
+                object.insert(key.to_owned(), value);
+            }
+        }
+        let bds = BdsStreamEncoder::new(
+            Profile::Bds8, mapping.pcm_rate_hz, bit_depth,
+            info.nominal_pcm_frames, metadata,
+        )?;
+        Ok(Self { dsf, bds, dsd_flushed: false })
+    }
+
+    pub fn prefix(&self) -> Vec<u8> { self.bds.prefix() }
+    pub fn source_dsd_rate_hz(&self) -> u32 { self.dsf.reader.info.sample_rate_hz }
+    pub fn target_pcm_rate_hz(&self) -> Result<u32, EncoderError> {
+        Ok(dsd_rate_mapping(self.source_dsd_rate_hz())?.pcm_rate_hz)
+    }
+    pub fn declared_frames(&self) -> u64 { self.bds.declared_frames() }
+    pub fn processed_frames(&self) -> u64 { self.bds.processed_frames() }
+    pub fn left_stats(&self) -> &ModulatorStats { self.bds.left_stats() }
+    pub fn right_stats(&self) -> &ModulatorStats { self.bds.right_stats() }
+
+    /// Read and encode one DSF channel-block pair. Some blocks legitimately
+    /// produce no aligned PCM until the finite-stream look-ahead is available.
+    pub fn process_next_block(&mut self) -> Result<Option<Vec<u8>>, EncoderError> {
+        if self.dsd_flushed { return Err(EncoderError::Dsd(DsdError::ProcessAfterFlush)); }
+        match self.dsf.process_next_aligned_block()? {
+            Some(block) => Ok(Some(self.bds.process(&block.left, &block.right)?)),
+            None => Ok(None),
+        }
+    }
+
+    /// Complete DSD FIR delay compensation and feed the remaining nominal PCM.
+    /// All DSF channel blocks must have been consumed before this call.
+    pub fn flush_dsd(&mut self) -> Result<Vec<u8>, EncoderError> {
+        if self.dsd_flushed { return Ok(Vec::new()); }
+        let block = self.dsf.flush_aligned()?;
+        let bytes = self.bds.process(&block.left, &block.right)?;
+        self.dsd_flushed = true;
+        Ok(bytes)
+    }
+
+    /// Drain BDS interpolation after all aligned DSD-derived PCM has been fed.
+    pub fn flush_dsp(&mut self) -> Result<Vec<u8>, EncoderError> {
+        if !self.dsd_flushed { return Err(EncoderError::Dsd(DsdError::InputNotExhausted)); }
+        self.bds.flush_dsp()
+    }
+
+    pub fn finalize(self) -> Result<Vec<u8>, EncoderError> {
+        if !self.dsd_flushed { return Err(EncoderError::Dsd(DsdError::InputNotExhausted)); }
+        self.bds.finalize()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -338,6 +418,69 @@ mod tests {
             assembled.extend_from_slice(&final_parts[44..]);
             assert_eq!(assembled, expected);
         }
+    }
+
+    fn push_u32le(out: &mut Vec<u8>, value: u32) { out.extend_from_slice(&value.to_le_bytes()); }
+    fn push_u64le(out: &mut Vec<u8>, value: u64) { out.extend_from_slice(&value.to_le_bytes()); }
+
+    fn tiny_stereo_dsf() -> Vec<u8> {
+        let block_size = 4u32;
+        let sample_count = 65u64;
+        let blocks = sample_count.div_ceil((block_size * 8) as u64);
+        let data_bytes = blocks * block_size as u64 * 2;
+        let data_chunk_size = 12 + data_bytes;
+        let file_size = 28 + 52 + data_chunk_size;
+        let mut out = Vec::new();
+        out.extend_from_slice(b"DSD ");
+        push_u64le(&mut out, 28);
+        push_u64le(&mut out, file_size);
+        push_u64le(&mut out, 0);
+        out.extend_from_slice(b"fmt ");
+        push_u64le(&mut out, 52);
+        push_u32le(&mut out, 1);
+        push_u32le(&mut out, 0);
+        push_u32le(&mut out, 2);
+        push_u32le(&mut out, 2);
+        push_u32le(&mut out, 2_822_400);
+        push_u32le(&mut out, 1);
+        push_u64le(&mut out, sample_count);
+        push_u32le(&mut out, block_size);
+        push_u32le(&mut out, 0);
+        out.extend_from_slice(b"data");
+        push_u64le(&mut out, data_chunk_size);
+        for block in 0..blocks {
+            out.extend_from_slice(&[0x55 ^ block as u8, 0xaa, 0x0f, 0xf0]);
+            out.extend_from_slice(&[0xaa ^ block as u8, 0x55, 0xf0, 0x0f]);
+        }
+        out
+    }
+
+    #[test]
+    fn dsf_stream_encoder_converts_to_bds8_without_whole_pcm_buffering() {
+        let mut encoder = DsfBdsStreamEncoder::new(
+            Cursor::new(tiny_stereo_dsf()), 24, serde_json::json!({"tag":"dsf-stream-test"}),
+        ).unwrap();
+        assert_eq!(encoder.source_dsd_rate_hz(), 2_822_400);
+        assert_eq!(encoder.target_pcm_rate_hz().unwrap(), 192_000);
+        let mut assembled = encoder.prefix();
+        while let Some(bytes) = encoder.process_next_block().unwrap() {
+            assembled.extend(bytes);
+        }
+        assembled.extend(encoder.flush_dsd().unwrap());
+        assembled.extend(encoder.flush_dsp().unwrap());
+        let final_parts = encoder.finalize().unwrap();
+        assembled[..44].copy_from_slice(&final_parts[..44]);
+        assembled.extend_from_slice(&final_parts[44..]);
+        let parsed = parse_bds(&assembled).unwrap();
+        assert_eq!(parsed.header.sample_rate, 192_000);
+        assert_eq!(parsed.header.bit_depth, 24);
+        assert_eq!(parsed.header.channels, 2);
+        assert_eq!(parsed.header.osr, 64);
+        assert_eq!(parsed.header.frame_count, 5);
+        assert_eq!(parsed.metadata["source"]["container"], "DSF");
+        assert_eq!(parsed.metadata["conversion"]["ratio_up"], 10);
+        assert_eq!(parsed.metadata["conversion"]["ratio_down"], 147);
+        assert_eq!(parsed.metadata["latency"]["interpolator_advance_frames"], 51);
     }
 
 }
