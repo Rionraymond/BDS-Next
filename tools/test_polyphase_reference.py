@@ -36,7 +36,7 @@ class PolyphaseTests(unittest.TestCase):
         got=p.process((1.0,0.0))
         expected=direct_upsample_filter((1.0,0.0),taps,osr)
         self.assertEqual(got,expected)
-        self.assertEqual(got[:osr],tuple(list(taps[:osr])))
+        self.assertEqual(got[:osr],list(taps[:osr]))
     def test_constant_input_converges_to_each_phase_dc_sum(self):
         for osr in (32,64):
             taps=tuple(math.sin(math.pi*(i+1)/10)/(i+1) for i in range(4*osr+1))
