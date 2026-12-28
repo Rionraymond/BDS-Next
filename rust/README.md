@@ -1,33 +1,25 @@
-# bdsn-core
+# bds-core
 
-Rust implementation of the BDSN Container v1 parser, seekable writer, and sequential reader.
+Rust implementation of the established BDS1 v1 .bds container.
+
+## On-disk compatibility
+
+- 44-byte little-endian BDS1 v1 header.
+- UTF-8 JSON object metadata, maximum 1 MiB.
+- Radix-3 payload, five ternary symbols per byte.
+- CRC-32/ISO-HDLC covers the payload only, matching the existing BDS1 v1 implementation.
+- No BDSN magic, 160-byte header, BDCH chunks, or BDIX index.
+- OSR32 maps to BDS4 and OSR64 maps to BDS8 while retaining the same BDS1 v1 file layout.
 
 ## Implemented
 
-- Parse and validate the fixed 160-byte BDSN v1.0 header.
-- Verify header and metadata CRC-32/ISO-HDLC checksums.
-- Parse bounded metadata records, UTF-8 values, strict JSON-object syntax, metadata ID/type registry rules, padding, duplicate singleton rules, and required v1 records.
-- Parse audio chunk headers and payloads; validate frame continuity, lengths, CRCs, ternary byte range, and neutral tail padding.
-- Validate optional BDIX index entries against parsed chunk offsets and frame positions in the whole-buffer parser.
-- Expose borrowed parser payload slices.
-- Write metadata and validated audio chunks incrementally to a seekable Write + Seek sink.
-- Read finalized BDSN files sequentially through a Read + Seek source, validating one chunk at a time into a caller-provided buffer.
-- Optionally write BDIX entries and finalize the 160-byte header and CRCs.
-- Round-trip writer tests and streaming-reader tests cover valid output and truncated input. Metadata unit tests cover malformed JSON, ID/type mismatches, artwork bounds, BDLR timestamp order, padding, and trailing data.
+- Full-slice parser with strict header/size/metadata/payload/CRC/padding validation.
+- Streaming writer using Write + Seek; payload is written incrementally and the 44-byte header is patched at finalization.
+- Streaming reader using caller-owned buffers and incremental payload CRC validation.
+- Existing JSON metadata remains extensible for source provenance, profile name, encoder details, conversion data, artwork references, and lyrics fields.
 
-## Not implemented yet
+## Important limits
 
-- Non-seekable streaming sink and browser temporary-file adapter.
-- Streaming-reader validation of BDIX entry CRC and per-entry correspondence; it checks the index header, count, length, and placement, then skips the index. Indexed seeking is not exposed.
-- Disk-backed or rescan-based writer index strategy; current writer retains entries in memory with a one-million-chunk safety cap.
-- BDS4/BDS8 encoder or decoder DSP.
-- WAV/FLAC/ALAC/DSF input adapters and DSD-to-PCM conversion.
-- WASM exports and browser integration.
+BDS1 v1 has one contiguous payload and no chunk headers or seek index. Streaming processing is supported at the I/O/API level; random access to arbitrary encoded chunks is not part of this legacy container. The reader validates payload CRC and final Radix-3 padding when finish() is called.
 
-The streaming reader retains metadata (maximum 16 MiB) and reads audio payloads into a caller-owned buffer. The caller must provide a buffer large enough for the next chunk's exact payload length (up to 16 MiB).
-
-## Development
-
-Run cargo fmt --all, cargo test --all-targets, and cargo clippy --all-targets -- -D warnings.
-
-GitHub Actions runs these checks. Passing container tests does not certify audio fidelity.
+This crate validates container structure only. It does not certify encoder/decoder audio fidelity.
