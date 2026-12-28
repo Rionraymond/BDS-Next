@@ -1,0 +1,13 @@
+[package]
+name = "bdsn-core"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+description = "BDS-Next binary container parser and validation core"
+
+[lib]
+name = "bdsn_core"
+path = "src/lib.rs"
+
+[features]
+default = []
