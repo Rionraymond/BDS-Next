@@ -35,15 +35,20 @@ class StereoEndToEndReference:
 
     def process(self, left_pcm: Iterable[float],
                 right_pcm: Iterable[float]) -> EndToEndResult:
-        encoded = self.encoder.process(left_pcm, right_pcm)
+        left_input = tuple(float(value) for value in left_pcm)
+        right_input = tuple(float(value) for value in right_pcm)
+        if len(left_input) != len(right_input):
+            raise ValueError("stereo channels must contain the same frame count")
+        chunk_frames = len(left_input)
+        encoded = self.encoder.process(left_input, right_input)
         left = self.left_reconstructor.process(
             encoded.left.modulator.symbols).samples
         right = self.right_reconstructor.process(
             encoded.right.modulator.symbols).samples
         if len(left) != len(right):
             raise RuntimeError("reconstructed stereo channel lengths diverged")
-        self.input_frames_processed += encoded.frames_processed
-        if len(left) != encoded.frames_processed:
+        self.input_frames_processed += chunk_frames
+        if len(left) != chunk_frames:
             raise RuntimeError("reconstruction output frame count mismatch")
         if not all(math.isfinite(x) for x in left + right):
             raise RuntimeError("non-finite reconstruction output")
