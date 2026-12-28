@@ -1,4 +1,4 @@
-use bds_core::dsp::Profile;
+use bds_core::Profile;
 use bds_core::encoder::BdsStreamEncoder;
 use serde_json::json;
 use std::time::Instant;
