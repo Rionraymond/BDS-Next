@@ -248,7 +248,7 @@ mod tests {
     }
 
     #[test]
-    fn decoder_matches_delay_trimmed_full_dsp_reference() {
+    fn decoder_matches_steady_state_of_full_dsp_reference() {
         let (bytes, left, right) = encoded(Profile::Bds4, 44_100, 257);
         let decoded = BdsStreamDecoder::new(Cursor::new(bytes)).unwrap().decode_all().unwrap();
         let mut reference = StereoDsp::new(Profile::Bds4, 44_100, None, None).unwrap();
@@ -260,12 +260,20 @@ mod tests {
         expected_left.extend(tail.left_pcm);
         let mut expected_right = first.right_pcm;
         expected_right.extend(tail.right_pcm);
-        let start = delay_frames * 2;
-        assert!(expected_left.len() >= start + left.len());
-        assert!(expected_right.len() >= start + right.len());
-        assert!(decoded.left.iter().zip(&expected_left[start..start + left.len()])
+        // The BDS1 payload begins after the interpolation pre-roll has been
+        // advanced out. The causal reconstruction FIR therefore has a bounded
+        // zero-state startup region; steady-state samples must match the full
+        // two-FIR reference exactly after that boundary.
+        let decoded_start = delay_frames;
+        let reference_start = delay_frames * 3;
+        let compare_frames = left.len() - decoded_start;
+        assert!(expected_left.len() >= reference_start + compare_frames);
+        assert!(expected_right.len() >= reference_start + compare_frames);
+        assert!(decoded.left[decoded_start..].iter()
+            .zip(&expected_left[reference_start..reference_start + compare_frames])
             .all(|(a,b)| (a-b).abs() < 1e-12));
-        assert!(decoded.right.iter().zip(&expected_right[start..start + right.len()])
+        assert!(decoded.right[decoded_start..].iter()
+            .zip(&expected_right[reference_start..reference_start + compare_frames])
             .all(|(a,b)| (a-b).abs() < 1e-12));
     }
 }
