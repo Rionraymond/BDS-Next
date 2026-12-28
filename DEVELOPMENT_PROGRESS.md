@@ -265,3 +265,12 @@ After each completed roadmap step, update this file with date, commit, implement
 - The runner integrates one-sided PSD separately below/above source Nyquist after excluding DC and the exact coherent fundamental. It reports residual RMS, relative levels, strongest non-fundamental bins, loop-state peaks, and overload/clipping counters.
 - Added `docs/MODULATOR_PSD.md` and a CI step. Validation is pending; no PSD results or fidelity conclusions are recorded until the full run completes.
 - This stage is still raw ternary-symbol analysis. It does not measure reconstructed PCM noise, standardized audio-band noise, or production codec quality. Next: validate CI, inspect whether the frequency/level matrix reveals instability or in-band weaknesses, and only then design controlled coefficient comparisons.
+
+
+### Two-tone amplitude sweep baseline and validation correction (2026-12-28)
+- GitHub Actions run #140 (`52287749341`) passed the full workflow with the new amplitude-sweep runner and emitted all eight BDS4/BDS8 cases.
+- Run #141 failed only in a regression assertion because binary floating-point represented the declared 0.48 peak bound as 0.48000000000000004. The test now uses a 1e-12 tolerance. No DSP code or stimulus amplitude was changed.
+- Run #142 (`52288409808`) passed after the tolerance correction, including Rust format/tests/Clippy and the full Python test suite.
+- Recorded the eight measured IM3-upper and worst in-band spur values in `docs/MODULATOR_INTERMOD.md`. Across this fixed geometry, IM3 upper ranged from -76.998 to -98.571 dB relative to the larger fundamental for BDS8 and -78.199 to -90.175 dB for BDS4; the detailed per-level values are in the document. No overload or clipped-input events occurred.
+- These are exact-bin raw ternary-stream diagnostics only. The IM3 response is non-monotonic across levels, reinforcing that a single amplitude cannot characterize the candidate.
+- The 60-case raw-symbol PSD matrix has been added to CI; its validation remains pending.
