@@ -23,7 +23,9 @@ The format uses a 44-byte little-endian header, UTF-8 JSON metadata (maximum 1 M
 
 The Rust crate is named bds-core. It provides a full-slice parser, incremental payload writer, and bounded-buffer sequential reader for BDS1 v1. The writer patches the existing 44-byte header at finalization; it does not add chunk headers or a seek index.
 
-Container tests validate BDS1 layout, metadata, payload geometry, Radix-3 range/padding, CRC32, and OSR32/OSR64 profile identification. Passing these checks does not validate encoder/decoder audio fidelity.
+An experimental Rust ternary error-feedback primitive has also been ported from the Python reference. It preserves state across blocks, exposes overload/state statistics, and packs five ternary symbols per byte using the existing BDS1 radix-3 mapping. This primitive is not yet connected to the FIR interpolation/reconstruction chain and is not approved as a production encoder. Its coefficients remain research baselines only.
+
+Container and primitive tests validate file structure, metadata, payload geometry, Radix-3 range/padding, CRC32, OSR32/OSR64 identification, block-boundary determinism, and invalid-input handling. Passing these checks does not validate end-to-end encoder/decoder audio fidelity.
 
 ## DSD conversion targets
 

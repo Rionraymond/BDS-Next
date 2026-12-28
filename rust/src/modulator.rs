@@ -86,9 +86,13 @@ impl TernaryModulator {
 
     /// Process a bounded block while preserving both feedback states across calls.
     pub fn process(&mut self, input: &[f64]) -> Result<Vec<i8>, ModulatorError> {
+        // Validate the whole block before changing state: a rejected block must
+        // not leave a partially advanced modulator context.
+        if input.iter().any(|x| !x.is_finite() || x.abs() > 1.0) {
+            return Err(ModulatorError::InvalidInput);
+        }
         let mut output = Vec::with_capacity(input.len());
         for &x in input {
-            if !x.is_finite() || x.abs() > 1.0 { return Err(ModulatorError::InvalidInput); }
             if x.abs() > 0.95 { self.stats.clipped_input_count += 1; }
             let value = x + self.config.feedback_1 * self.state_1
                 + self.config.feedback_2 * self.state_2;
@@ -176,6 +180,17 @@ mod tests {
         let mut modulator = TernaryModulator::new(BDS8_EF2_REFERENCE).unwrap();
         assert_eq!(modulator.process(&[f64::NAN]), Err(ModulatorError::InvalidInput));
         assert_eq!(modulator.process(&[1.01]), Err(ModulatorError::InvalidInput));
+    }
+
+    #[test]
+    fn invalid_block_does_not_partially_advance_state() {
+        let mut modulator = TernaryModulator::new(BDS4_EF2_REFERENCE).unwrap();
+        modulator.process(&[0.01, -0.02]).unwrap();
+        let before_states = modulator.states();
+        let before_stats = modulator.stats().clone();
+        assert_eq!(modulator.process(&[0.03, f64::INFINITY]), Err(ModulatorError::InvalidInput));
+        assert_eq!(modulator.states(), before_states);
+        assert_eq!(modulator.stats(), &before_stats);
     }
 
     #[test]
