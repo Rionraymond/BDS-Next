@@ -22,6 +22,7 @@ pub enum DsdError {
     InvalidDsf,
     TruncatedDsf,
     Io,
+    InsufficientTail,
 }
 impl std::fmt::Display for DsdError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -35,6 +36,7 @@ impl std::fmt::Display for DsdError {
             Self::InvalidDsf => write!(f, "invalid or unsupported DSF container"),
             Self::TruncatedDsf => write!(f, "truncated DSF container data"),
             Self::Io => write!(f, "DSF input I/O error"),
+            Self::InsufficientTail => write!(f, "DSD finite-stream output is too short for delay compensation"),
         }
     }
 }
@@ -481,6 +483,48 @@ fn u64le(bytes: &[u8], offset: usize) -> u64 {
     u64::from_le_bytes(bytes[offset..offset + 8].try_into().unwrap())
 }
 
+fn advance_fractional_delay(
+    samples: &[f64], delay_frames: f64, output_frames: usize,
+) -> Result<Vec<f64>, DsdError> {
+    const HALF: isize = 8;
+    if !delay_frames.is_finite() || delay_frames < 0.0 {
+        return Err(DsdError::InvalidFilterEdges);
+    }
+    let mut output = Vec::with_capacity(output_frames);
+    for n in 0..output_frames {
+        let position = n as f64 + delay_frames;
+        let center = position.floor() as isize;
+        let mut weighted = 0.0;
+        let mut weight_sum = 0.0;
+        for index in (center - HALF + 1)..=(center + HALF) {
+            if index < 0 || index as usize >= samples.len() {
+                return Err(DsdError::InsufficientTail);
+            }
+            let distance = position - index as f64;
+            let normalized = distance / HALF as f64;
+            if normalized.abs() >= 1.0 { continue; }
+            let window = 0.42 + 0.5 * (PI * normalized).cos()
+                + 0.08 * (2.0 * PI * normalized).cos();
+            let weight = sinc(distance) * window;
+            weighted += samples[index as usize] * weight;
+            weight_sum += weight;
+        }
+        if weight_sum.abs() < 1e-15 { return Err(DsdError::InvalidFilterEdges); }
+        output.push(weighted / weight_sum);
+    }
+    Ok(output)
+}
+
+#[derive(Debug, Clone)]
+pub struct StereoDsdPcmFile {
+    pub sample_rate_hz: u32,
+    pub source_dsd_rate_hz: u32,
+    pub source_bits_per_channel: u64,
+    pub left: Vec<f64>,
+    pub right: Vec<f64>,
+    pub group_delay_compensated: bool,
+}
+
 /// Streaming DSF container reader connected to the independent stereo
 /// 10/147 converter. Returned PCM is causal and still includes filter latency.
 pub struct DsfToPcm<R: Read> {
@@ -501,6 +545,36 @@ impl<R: Read> DsfToPcm<R> {
     }
     pub fn flush(&mut self) -> Result<StereoDsdPcmBlock, DsdError> {
         self.converter.flush()
+    }
+
+    /// Convenience whole-file conversion. Buffers the converted PCM, removes
+    /// the known fractional FIR delay, and trims to the nominal 10/147 duration.
+    /// Large-file applications should use the block API with a bounded spool.
+    pub fn convert_aligned(mut self) -> Result<StereoDsdPcmFile, DsdError> {
+        let info = self.reader.info;
+        let mapping = dsd_rate_mapping(info.sample_rate_hz)?;
+        let expected = usize::try_from(info.nominal_pcm_frames)
+            .map_err(|_| DsdError::CounterOverflow)?;
+        let delay = self.converter.left.group_delay_output_frames();
+        let mut left = Vec::new();
+        let mut right = Vec::new();
+        while let Some(block) = self.process_next_block()? {
+            left.extend(block.left);
+            right.extend(block.right);
+        }
+        let tail = self.flush()?;
+        left.extend(tail.left);
+        right.extend(tail.right);
+        let aligned_left = advance_fractional_delay(&left, delay, expected)?;
+        let aligned_right = advance_fractional_delay(&right, delay, expected)?;
+        Ok(StereoDsdPcmFile {
+            sample_rate_hz: mapping.pcm_rate_hz,
+            source_dsd_rate_hz: info.sample_rate_hz,
+            source_bits_per_channel: info.sample_count_per_channel,
+            left: aligned_left,
+            right: aligned_right,
+            group_delay_compensated: true,
+        })
     }
 }
 
@@ -622,6 +696,20 @@ mod tests {
         let tail = converter.flush().unwrap();
         assert_eq!(tail.left.len(), tail.right.len());
         assert!(tail.left.iter().chain(&tail.right).all(|v| v.is_finite()));
+    }
+
+    #[test]
+    fn fractional_delay_compensation_returns_nominal_duration_for_constant_dsd() {
+        let mut converter = DsdToPcm::default_for_rate(2_822_400).unwrap();
+        let bits = vec![1; 20_000];
+        let mut samples = converter.process_bits(&bits).unwrap().samples;
+        samples.extend(converter.flush().unwrap().samples);
+        let expected = (20_000u64 * 10).div_ceil(147) as usize;
+        let aligned = advance_fractional_delay(
+            &samples, converter.group_delay_output_frames(), expected,
+        ).unwrap();
+        assert_eq!(aligned.len(), expected);
+        assert!(aligned.iter().all(|v| (*v - 1.0).abs() < 1e-5));
     }
 
     #[test]
