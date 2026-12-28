@@ -64,12 +64,16 @@ class TernaryReconstructor:
         self._write_index = 0
         self._input_count = 0
         self._output_count = 0
+        self._flushed = False
 
     def reset(self) -> None:
         self._history = [0.0] * len(self.taps)
         self._write_index = self._input_count = self._output_count = 0
+        self._flushed = False
 
     def process(self, symbols: Iterable[int | float]) -> ReconstructionResult:
+        if self._flushed:
+            raise RuntimeError("cannot process symbols after flush; reset first")
         output: list[float] = []
         for raw in symbols:
             value = float(raw)
@@ -89,3 +93,16 @@ class TernaryReconstructor:
             self._write_index = (self._write_index + 1) % len(self._history)
             self._input_count += 1
         return ReconstructionResult(tuple(output), self._input_count, self._output_count)
+
+    def flush(self) -> ReconstructionResult:
+        """Drain the FIR history with zeros after the final real symbol.
+
+        The returned samples are the complete reconstruction tail. Calling flush
+        again is harmless and returns an empty result; reset() starts a new stream.
+        The zero symbols are counted in high_rate_symbols_processed.
+        """
+        if self._flushed:
+            return ReconstructionResult((), self._input_count, self._output_count)
+        tail = self.process((0,) * (len(self.taps) - 1))
+        self._flushed = True
+        return tail
