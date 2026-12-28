@@ -252,11 +252,24 @@ impl DsdToPcm {
                 output_samples_emitted: self.next_output_index,
             });
         }
+        if self.input_count == 0 {
+            self.flushed = true;
+            return Ok(DsdPcmBlock {
+                samples: Vec::new(), input_bits_processed: 0, output_samples_emitted: 0,
+            });
+        }
         let available = self.input_count.checked_mul(DSD_RATIO_UP)
             .and_then(|v| v.checked_add((self.filter.taps.len() - 1) as u64))
             .ok_or(DsdError::CounterOverflow)?;
         let mut output = Vec::new();
-        self.emit_until(available, &mut output)?;
+        // During process_bits(), write_index advances to the next free slot.
+        // The convolution history accessor needs the last actual input as its
+        // age-zero reference while draining the FIR tail.
+        let next_write_index = self.write_index;
+        self.write_index = (self.write_index + self.history.len() - 1) % self.history.len();
+        let result = self.emit_until(available, &mut output);
+        self.write_index = next_write_index;
+        result?;
         self.flushed = true;
         Ok(DsdPcmBlock {
             samples: output, input_bits_processed: self.input_count,
