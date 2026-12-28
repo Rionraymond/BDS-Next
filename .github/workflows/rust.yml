@@ -30,6 +30,10 @@ jobs:
         run: cargo test --all-targets
       - name: Run Clippy
         run: cargo clippy --all-targets -- -D warnings
+      - name: Install WebAssembly target
+        run: rustup target add wasm32-unknown-unknown
+      - name: Check WebAssembly build
+        run: cargo check --target wasm32-unknown-unknown
       - name: Test deterministic DSP stimulus generators
         run: python3 -m unittest discover -s ../tools -p 'test_*.py' -v
       - name: Run reference DSP baseline matrix

@@ -1,0 +1,65 @@
+//! Minimal WebAssembly surface for bounded stereo PCM-to-BDS1 encoding.
+
+use crate::encoder::BdsEncoder;
+use crate::Profile;
+use serde_json::Value;
+use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen]
+pub struct WasmBdsEncoder {
+    inner: Option<BdsEncoder>,
+}
+
+#[wasm_bindgen]
+impl WasmBdsEncoder {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        profile: &str,
+        sample_rate: u32,
+        bit_depth: u8,
+        frame_count: u64,
+        metadata_json: &str,
+    ) -> Result<WasmBdsEncoder, JsValue> {
+        let selected = match profile {
+            "BDS4" => Profile::Bds4,
+            "BDS8" => Profile::Bds8,
+            _ => return Err(JsValue::from_str("profile must be BDS4 or BDS8")),
+        };
+        let metadata: Value = serde_json::from_str(metadata_json)
+            .map_err(|e| JsValue::from_str(&format!("invalid metadata JSON: {e}")))?;
+        let encoder = BdsEncoder::new(selected, sample_rate, bit_depth, frame_count, metadata)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        Ok(Self { inner: Some(encoder) })
+    }
+
+    /// Append a bounded block of normalized floating-point stereo PCM.
+    pub fn process(&mut self, left: &[f32], right: &[f32]) -> Result<(), JsValue> {
+        let encoder = self.inner.as_mut()
+            .ok_or_else(|| JsValue::from_str("encoder is finalized or aborted"))?;
+        let left64: Vec<f64> = left.iter().map(|v| *v as f64).collect();
+        let right64: Vec<f64> = right.iter().map(|v| *v as f64).collect();
+        encoder.process(&left64, &right64)
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    pub fn processed_frames(&self) -> Result<u64, JsValue> {
+        self.inner.as_ref().map(BdsEncoder::processed_frames)
+            .ok_or_else(|| JsValue::from_str("encoder is finalized or aborted"))
+    }
+
+    pub fn declared_frames(&self) -> Result<u64, JsValue> {
+        self.inner.as_ref().map(BdsEncoder::declared_frames)
+            .ok_or_else(|| JsValue::from_str("encoder is finalized or aborted"))
+    }
+
+    /// Finalize the BDS1 v1 header and return the complete .bds file bytes.
+    pub fn finalize(&mut self) -> Result<Vec<u8>, JsValue> {
+        let encoder = self.inner.take()
+            .ok_or_else(|| JsValue::from_str("encoder is already finalized or aborted"))?;
+        encoder.finalize().map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    pub fn abort(&mut self) {
+        self.inner = None;
+    }
+}

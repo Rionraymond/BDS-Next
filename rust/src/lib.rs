@@ -6,6 +6,8 @@
 pub mod modulator;
 pub mod dsp;
 pub mod encoder;
+#[cfg(target_arch = "wasm32")]
+pub mod wasm_api;
 
 use serde_json::Value;
 use std::convert::TryFrom;
