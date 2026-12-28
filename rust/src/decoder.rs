@@ -486,16 +486,26 @@ mod tests {
 
     #[test]
     fn decoder_validates_and_unpacks_per_channel_pre_roll_metadata() {
-        let (bytes, _, _) = encoded(Profile::Bds4, 44_100, 257);
-        let parsed = crate::parse_bds(&bytes).unwrap();
-        let design = design_interpolator_for_rate(32, 44_100, None, None, 80.0).unwrap();
-        let expected = design.group_delay_output_samples as usize;
-        let (left, right) = decode_pre_roll(&parsed.metadata, expected).unwrap().unwrap();
-        assert_eq!(left.len(), expected);
-        assert_eq!(right.len(), expected);
-        assert!(left.iter().chain(&right).all(|symbol| (-1..=1).contains(symbol)));
+        for (profile, rate, osr) in [
+            (Profile::Bds4, 44_100, 32usize),
+            (Profile::Bds8, 48_000, 64usize),
+        ] {
+            let (bytes, pcm_left, pcm_right) = encoded(profile, rate, 257);
+            let parsed = crate::parse_bds(&bytes).unwrap();
+            let design = design_interpolator_for_rate(osr, rate, None, None, 80.0).unwrap();
+            let expected = design.group_delay_output_samples as usize;
+            let (pre_left, pre_right) =
+                decode_pre_roll(&parsed.metadata, expected).unwrap().unwrap();
+            let mut reference = StereoDsp::new(profile, rate, None, None).unwrap();
+            let first = reference.process(&pcm_left, &pcm_right).unwrap();
+            assert_eq!(pre_left, first.left_symbols[..expected]);
+            assert_eq!(pre_right, first.right_symbols[..expected]);
+        }
 
-        let mut invalid = parsed.metadata.clone();
+        let (bytes, _, _) = encoded(Profile::Bds4, 44_100, 257);
+        let mut invalid = crate::parse_bds(&bytes).unwrap().metadata;
+        let expected = design_interpolator_for_rate(32, 44_100, None, None, 80.0)
+            .unwrap().group_delay_output_samples as usize;
         invalid["pre_roll"]["left"] = Value::String("zz".to_owned());
         assert!(matches!(
             decode_pre_roll(&invalid, expected),
