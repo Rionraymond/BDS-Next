@@ -50,8 +50,9 @@ impl Header {
         let payload_crc32=u32le(bytes,36);let metadata_size=u32le(bytes,40);
         if sample_rate==0||frame_count==0||payload_size==0{return Err(Error::Invalid("BDS1 zero rate/frame/payload field"));}
         if !(1..=8).contains(&channels){return Err(Error::Invalid("BDS1 channel count"));}
-        if !matches!(bit_depth,16|24|32){return Err(Error::Unsupported("BDS1 PCM bit depth; supported values are 16, 24, and 32"));}
-        Profile::from_osr(osr)?;
+        if !matches!(bit_depth,16|24){return Err(Error::Unsupported("BDS1 PCM bit depth; supported values are 16 and 24"));}
+        let profile=Profile::from_osr(osr)?;
+        if profile==Profile::Bds4 && !(44_100..=96_000).contains(&sample_rate){return Err(Error::Invalid("BDS4 sample rate must be 44.1–96 kHz"));}
         if metadata_size==0||metadata_size as usize>MAX_METADATA_SIZE{return Err(Error::Invalid("BDS1 metadata size limit"));}
         let symbols=frame_count.checked_mul(channels as u64).and_then(|v|v.checked_mul(osr as u64)).ok_or(Error::Overflow("BDS1 symbol count"))?;
         let expected=symbols.checked_add(4).ok_or(Error::Overflow("BDS1 payload rounding"))?/5;
@@ -82,6 +83,14 @@ fn validate_payload(payload:&[u8],symbol_count:u64)->Result<(),Error>{
     Ok(())
 }
 
+fn validate_metadata(header:&Header,metadata:&Value)->Result<(),Error>{
+    if !metadata.is_object(){return Err(Error::Invalid("BDS1 metadata must be a JSON object"));}
+    if let Some(osr)=metadata.get("osr").and_then(Value::as_u64){if osr!=header.osr as u64{return Err(Error::Invalid("BDS1 metadata OSR does not match header"));}}
+    if let Some(profile)=metadata.get("profile").and_then(Value::as_str){let expected=match header.profile(){Profile::Bds4=>"BDS4",Profile::Bds8=>"BDS8"};if profile!=expected{return Err(Error::Invalid("BDS1 metadata profile does not match header"));}}
+    if let Some(codec)=metadata.get("codec").and_then(Value::as_str){if codec!="BDS"{return Err(Error::Invalid("BDS1 metadata codec identity"));}}
+    Ok(())
+}
+
 pub fn parse_bds(bytes:&[u8])->Result<BdsFile<'_>,Error>{
     let header=Header::parse(bytes,bytes.len())?;
     let m0=HEADER_SIZE;let m1=m0.checked_add(header.metadata_size as usize).ok_or(Error::Overflow("BDS1 metadata end"))?;
@@ -100,7 +109,8 @@ pub struct WriterConfig{pub sample_rate:u32,pub bit_depth:u8,pub channels:u8,pub
 pub struct BdsWriter<W:Write+Seek>{sink:W,config:WriterConfig,metadata:Vec<u8>,payload_written:u64,crc:u32,last_byte:Option<u8>}
 impl<W:Write+Seek>BdsWriter<W>{
     pub fn new(mut sink:W,config:WriterConfig,metadata:&Value)->Result<Self,Error>{
-        if config.sample_rate==0||config.frame_count==0||!(1..=8).contains(&config.channels)||!matches!(config.bit_depth,16|24|32){return Err(Error::Invalid("BDS1 writer configuration"));}
+        if config.sample_rate==0||config.frame_count==0||!(1..=8).contains(&config.channels)||!matches!(config.bit_depth,16|24){return Err(Error::Invalid("BDS1 writer configuration"));}
+        if config.profile==Profile::Bds4 && !(44_100..=96_000).contains(&config.sample_rate){return Err(Error::Invalid("BDS4 sample rate must be 44.1–96 kHz"));}
         if !metadata.is_object(){return Err(Error::Invalid("BDS1 metadata must be JSON object"));}
         let meta=serde_json::to_vec(metadata).map_err(|_|Error::Invalid("BDS1 metadata serialization"))?;
         if meta.is_empty()||meta.len()>MAX_METADATA_SIZE{return Err(Error::Invalid("BDS1 metadata size limit"));}
@@ -129,7 +139,7 @@ impl<W:Write+Seek>BdsWriter<W>{
         let rem=(symbols%5)as usize;
         if rem!=0{let mut v=self.last_byte.ok_or(Error::Invalid("BDS1 missing final payload byte"))? as u16;let mut digits=[0u8;5];for i in(0..5).rev(){digits[i]=(v%3)as u8;v/=3;}if digits[rem..].iter().any(|&d|d!=1){return Err(Error::Invalid("BDS1 non-neutral final padding"));}}
         let mut h=[0u8;HEADER_SIZE];h[0..4].copy_from_slice(b"BDS1");put16(&mut h,4,1);put16(&mut h,6,HEADER_SIZE as u16);put32(&mut h,8,self.config.sample_rate);h[12]=self.config.bit_depth;h[13]=self.config.channels;put16(&mut h,14,self.config.profile.osr());put64(&mut h,20,self.config.frame_count);put64(&mut h,28,expected);put32(&mut h,36,!self.crc);put32(&mut h,40,self.metadata.len()as u32);
-        self.sink.seek(SeekFrom::Start(0)).map_err(|_|Error::Io("seek BDS1 header"))?;self.sink.write_all(&h).map_err(|_|Error::Io("write BDS1 header"))?;self.sink.flush().map_err(|_|Error::Io("flush BDS1 file"))?;Ok(self.sink)
+        self.sink.seek(SeekFrom::Start(0)).map_err(|_|Error::Io("seek BDS1 header"))?;self.sink.write_all(&h).map_err(|_|Error::Io("write BDS1 header"))?;self.sink.seek(SeekFrom::End(0)).map_err(|_|Error::Io("restore BDS1 output end"))?;self.sink.flush().map_err(|_|Error::Io("flush BDS1 file"))?;Ok(self.sink)
     }
 }
 
@@ -143,7 +153,7 @@ impl<R:Read+Seek>BdsStreamReader<R>{
         let header=Header::parse(&h,actual)?;
         let mut mb=vec![0u8;header.metadata_size as usize];input.read_exact(&mut mb).map_err(|_|Error::Truncated("BDS1 metadata"))?;
         let metadata:Value=serde_json::from_slice(&mb).map_err(|_|Error::Invalid("BDS1 JSON metadata"))?;
-        if !metadata.is_object(){return Err(Error::Invalid("BDS1 metadata must be JSON object"));}
+        validate_metadata(&header,&metadata)?;
         Ok(Self{input,header,metadata,payload_remaining:header.payload_size,crc:0xffff_ffff,last_byte:None})
     }
     pub fn read_payload_chunk(&mut self,buffer:&mut[u8])->Result<usize,Error>{
