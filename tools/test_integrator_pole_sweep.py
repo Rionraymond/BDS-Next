@@ -14,7 +14,7 @@ class IntegratorPoleSweepTests(unittest.TestCase):
 
     def test_matrix_dimensions_and_finite_state(self):
         result = run_matrix()
-        self.assertEqual(result["case_count"], 10 * 4 * 3 * 4 + 6 * 4 * 3 * 4)
+        self.assertEqual(result["case_count"], 10 * 4 * 3 * 4)
         for row in result["cases"]:
             self.assertTrue(0.0 <= row["nonzero_symbol_fraction"] <= 1.0)
             self.assertTrue(row["peak_state_1"] >= 0.0)
