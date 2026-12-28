@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseDsfHeader } from "../src/dsf.js";
+import { parseDsfHeader, readDsfChannelBlockPair } from "../src/dsf.js";
 
 function u32(out, value) { out.push(...new Uint8Array(new Uint32Array([value]).buffer)); }
 function u64(out, value) {
@@ -54,4 +54,19 @@ test("rejects malformed, unsupported, and truncated DSF headers", () => {
     fixture({ sampleRate: 2_400_000 }).byteLength), /Unsupported DSF/);
   const wrongData = fixture({ dataBytesOverride: 20 });
   assert.throws(() => parseDsfHeader(wrongData.buffer, wrongData.byteLength), /geometry/);
+});
+
+test("reads DSF channel blocks in left/right order and excludes final padding", async () => {
+  const bytes = fixture();
+  const file = new Blob([bytes]);
+  const info = parseDsfHeader(bytes.buffer, bytes.byteLength);
+  const first = await readDsfChannelBlockPair(file, info, 0);
+  const last = await readDsfChannelBlockPair(file, info, 2);
+  assert.equal(first.validBits, 32);
+  assert.equal(last.validBits, 1);
+  assert.equal(first.left.byteLength, 4);
+  assert.equal(first.right.byteLength, 4);
+  assert.deepEqual(Array.from(first.left), [0, 0, 0, 0]);
+  assert.deepEqual(Array.from(first.right), [0, 0, 0, 0]);
+  await assert.rejects(() => readDsfChannelBlockPair(file, info, 3), /out of range/i);
 });

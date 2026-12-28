@@ -71,3 +71,26 @@ export function parseDsfHeader(headerBuffer, fileSize) {
     dataBytes: Number(expectedDataBytes),
   };
 }
+
+/** Read one interleaved DSF left/right channel-block pair from a File-like object. */
+export async function readDsfChannelBlockPair(file, info, blockIndex) {
+  if (!Number.isInteger(blockIndex) || blockIndex < 0 || blockIndex >= info.blockCount) {
+    throw new RangeError("DSF block index is out of range.");
+  }
+  const start = info.dataOffset + blockIndex * info.blockSize * 2;
+  const end = start + info.blockSize * 2;
+  const bytes = new Uint8Array(await file.slice(start, end).arrayBuffer());
+  if (bytes.byteLength !== info.blockSize * 2) {
+    throw new Error("DSF channel block is truncated.");
+  }
+  const validBits = Math.min(
+    info.sampleCount - blockIndex * info.blockSize * 8,
+    info.blockSize * 8,
+  );
+  if (validBits <= 0) throw new Error("DSF block contains no source bits.");
+  return {
+    left: bytes.subarray(0, info.blockSize),
+    right: bytes.subarray(info.blockSize),
+    validBits,
+  };
+}

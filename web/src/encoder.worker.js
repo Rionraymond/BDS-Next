@@ -1,6 +1,6 @@
 import init, { WasmBdsStreamEncoder, WasmDsdBdsBlockEncoder } from "../pkg/bds_core.js";
 import { parseWavHeader, decodePcmChunk } from "./wav.js";
-import { parseDsfHeader } from "./dsf.js";
+import { parseDsfHeader, readDsfChannelBlockPair } from "./dsf.js";
 import { finalizeBdsFile } from "./output.js";
 
 let cancelRequested = false;
@@ -260,18 +260,7 @@ async function encodeDsf({ file, outputHandle }) {
         self.postMessage({ type: "cancelled" });
         return;
       }
-      const start = dsf.dataOffset + blockIndex * dsf.blockSize * 2;
-      const end = start + dsf.blockSize * 2;
-      const block = new Uint8Array(await file.slice(start, end).arrayBuffer());
-      if (block.byteLength !== dsf.blockSize * 2) {
-        throw new Error("DSF channel block is truncated.");
-      }
-      const left = block.subarray(0, dsf.blockSize);
-      const right = block.subarray(dsf.blockSize);
-      const validBits = Math.min(
-        dsf.sampleCount - blockIndex * dsf.blockSize * 8,
-        dsf.blockSize * 8,
-      );
+      const { left, right, validBits } = await readDsfChannelBlockPair(file, dsf, blockIndex);
       const payloadChunk = encoder.process_dsf_block(left, right, validBits);
       if (writable) {
         if (payloadChunk.byteLength) await writable.write(payloadChunk);
