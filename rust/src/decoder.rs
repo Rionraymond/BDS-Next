@@ -485,6 +485,33 @@ mod tests {
     }
 
     #[test]
+    fn decoder_validates_and_unpacks_per_channel_pre_roll_metadata() {
+        let (bytes, _, _) = encoded(Profile::Bds4, 44_100, 257);
+        let parsed = crate::parse_bds(&bytes).unwrap();
+        let design = design_interpolator_for_rate(32, 44_100, None, None, 80.0).unwrap();
+        let expected = design.group_delay_output_samples as usize;
+        let (left, right) = decode_pre_roll(&parsed.metadata, expected).unwrap().unwrap();
+        assert_eq!(left.len(), expected);
+        assert_eq!(right.len(), expected);
+        assert!(left.iter().chain(&right).all(|symbol| (-1..=1).contains(symbol)));
+
+        let mut invalid = parsed.metadata.clone();
+        invalid["pre_roll"]["left"] = Value::String("zz".to_owned());
+        assert!(matches!(
+            decode_pre_roll(&invalid, expected),
+            Err(DecoderError::PreRollMetadataMismatch)
+        ));
+    }
+
+    #[test]
+    fn decoder_keeps_legacy_delay_trim_when_pre_roll_is_absent() {
+        let design = design_interpolator_for_rate(32, 44_100, None, None, 80.0).unwrap();
+        let (_, _, delay) = make_reconstructors(&design, &serde_json::json!({}), 32).unwrap();
+        assert_eq!(delay, design.group_delay_output_samples as usize / 32);
+        assert!(delay > 0);
+    }
+
+    #[test]
     fn decoder_rejects_crc_corruption() {
         let (mut bytes, _, _) = encoded(Profile::Bds4, 44_100, 257);
         let payload_offset = 44 + u32::from_le_bytes(bytes[40..44].try_into().unwrap()) as usize;
