@@ -12,6 +12,11 @@ class ReconstructionTests(unittest.TestCase):
             self.assertAlmostEqual(recon.dc_gain, 1.0, places=10)
             self.assertGreaterEqual(recon.source_cutoff_hz, 20000.0)
 
+    def test_44100_hz_keeps_20khz_passband(self):
+        recon = TernaryReconstructor(32, 44100)
+        self.assertAlmostEqual(recon.source_cutoff_hz, 20000.0)
+        self.assertAlmostEqual(recon.stopband_edge_hz, 22050.0)
+
     def test_explicit_source_cutoff_and_transition(self):
         recon = TernaryReconstructor(64, 96000, 40000, 8000)
         self.assertEqual(recon.source_cutoff_hz, 40000)
