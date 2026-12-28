@@ -13,3 +13,30 @@ fn fixture(osr:u16)->Vec<u8>{
 #[test]fn stream_reader_validates_incremental_crc(){let mut r=BdsStreamReader::new(Cursor::new(fixture(32))).unwrap();let mut buf=[0u8;5];let mut got=Vec::new();loop{let n=r.read_payload_chunk(&mut buf).unwrap();if n==0{break;}got.extend_from_slice(&buf[..n]);}r.finish().unwrap();assert_eq!(got,vec![121u8;13]);}
 #[test]fn payload_corruption_is_rejected(){let mut b=fixture(32);*b.last_mut().unwrap()^=1;assert!(parse_bds(&b).is_err());}
 #[test]fn packer_maps_five_trits(){assert_eq!(pack_five_symbols(&[-1,0,1,-1,0]),Some(46));assert_eq!(pack_five_symbols(&[0,0,0,0,0]),Some(121));assert_eq!(pack_five_symbols(&[1,1,1,1,1]),Some(242));}
+
+#[test]
+fn rejects_bds4_outside_its_rate_range() {
+    let mut bytes = fixture(32);
+    bytes[8..12].copy_from_slice(&32_000u32.to_le_bytes());
+    assert!(parse_bds(&bytes).is_err());
+}
+
+#[test]
+fn rejects_metadata_osr_that_disagrees_with_header() {
+    let mut bytes = fixture(64);
+    let marker = b"\\"osr\\":64";
+    let replacement = b"\\"osr\\":32";
+    let pos = bytes.windows(marker.len()).position(|w| w == marker).unwrap();
+    bytes[pos..pos + marker.len()].copy_from_slice(replacement);
+    assert!(parse_bds(&bytes).is_err());
+}
+
+#[test]
+fn rejects_non_neutral_final_padding() {
+    let mut bytes = fixture(32);
+    let last = bytes.len() - 1;
+    bytes[last] = 122; // Last radix-3 digit is +1, not the required neutral zero.
+    let crc = crc32(&bytes[bytes.len() - 13..]);
+    bytes[36..40].copy_from_slice(&crc.to_le_bytes());
+    assert!(parse_bds(&bytes).is_err());
+}
