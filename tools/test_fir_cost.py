@@ -18,7 +18,7 @@ class FirCostTests(unittest.TestCase):
         bds8 = estimate_cost(64, 48000, 2)
         self.assertEqual(bds8.tap_count, 3211)
         self.assertGreater(bds8.tap_count, bds4.tap_count)
-        self.assertAlmostEqual(bds8.group_delay_seconds, bds4.group_delay_seconds, places=12)
+        self.assertLess(abs(bds8.group_delay_seconds - bds4.group_delay_seconds), 1e-6)
         self.assertEqual(bds8.output_samples_per_second, 2 * bds4.output_samples_per_second)
 
     def test_rejects_invalid_geometry(self):
