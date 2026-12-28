@@ -2,7 +2,7 @@
 from __future__ import annotations
 import math
 import unittest
-from spectral_analysis import analyze_spectrum, measure_coherent_tone
+from spectral_analysis import (analyze_spectrum, measure_coherent_tone,\n                               measure_coherent_band_residual)
 
 class SpectralAnalysisTests(unittest.TestCase):
     def test_coherent_tone_amplitude_rms(self):
@@ -45,6 +45,26 @@ class SpectralAnalysisTests(unittest.TestCase):
         x=tuple(.4*math.sin(2*math.pi*k*i/n)+.02*math.sin(2*math.pi*2*k*i/n) for i in range(n))
         r=measure_coherent_tone(x,fs,k,guard_bins=1)
         self.assertAlmostEqual(r.thdn_ratio,.05,places=10)
+    def test_band_residual_partitions_in_band_and_upper_harmonics(self):
+        n, fs, fundamental = 1024, 48000, 10
+        split_bin = 50
+        x = tuple(.4*math.sin(2*math.pi*fundamental*i/n)
+                  + .02*math.sin(2*math.pi*20*i/n)
+                  + .01*math.sin(2*math.pi*100*i/n)
+                  for i in range(n))
+        result = measure_coherent_band_residual(
+            x, fs, fundamental, split_bin*fs/n, low_hz=1.0)
+        self.assertAlmostEqual(result.low_band_rms, .02/math.sqrt(2), places=12)
+        self.assertAlmostEqual(result.upper_band_rms, .01/math.sqrt(2), places=12)
+        self.assertAlmostEqual(result.split_hz, split_bin*fs/n, places=12)
+
+    def test_band_residual_rejects_invalid_ranges(self):
+        x = tuple(.2*math.sin(2*math.pi*13*i/1024) for i in range(1024))
+        with self.assertRaises(ValueError):
+            measure_coherent_band_residual(x, 48000, 13, 0)
+        with self.assertRaises(ValueError):
+            measure_coherent_band_residual(x, 48000, 13, 30000)
+
     def test_invalid_inputs(self):
         with self.assertRaises(ValueError): analyze_spectrum((0.0,)*1000,48000)
         with self.assertRaises(ValueError): analyze_spectrum((0.0,1.0),0)
