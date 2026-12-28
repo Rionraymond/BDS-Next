@@ -36,7 +36,7 @@ See docs/RUST_DSP_PORT.md, docs/VALIDATION_SNAPSHOT_2026-12-28.md and DEVELOPMEN
 | DSD256 | 768 kHz | BDS8 / OSR64 |
 | DSD512 | 1.536 MHz | BDS8 / OSR64 |
 
-An experimental Rust 10/147 rational low-pass resampler and LSB-first DSF-byte unpacker now exist, with independent stereo contexts. A DSF container parser, channel-block deinterleaver, delay compensation and exact duration trimming are still missing; this is not yet a usable end-to-end DSD/DSF import path. See [DSD conversion status](docs/DSD_CONVERSION.md).
+An experimental Rust 10/147 rational low-pass resampler is connected to a streaming stereo DSF reader/deinterleaver with LSB-first bit unpacking. Fractional-delay compensation, exact duration trimming and full-rate quality validation remain; this is not yet a production DSD/DSF import path. See [DSD conversion status](docs/DSD_CONVERSION.md).
 
 ## Repository layout
 

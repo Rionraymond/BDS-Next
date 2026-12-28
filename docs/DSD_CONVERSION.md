@@ -30,16 +30,10 @@ For DSD64 at the default 192 kHz target, the current default filter has approxim
 
 The current API is causal and reports its FIR group delay. It does not yet remove the leading delay or trim the final tail to a nominal duration. The samples returned by process_bits() plus flush() therefore include filter startup/tail behavior. Do not pass this output directly to the BDS encoder as if it were already duration-aligned PCM.
 
-A later DSF adapter must:
-1. Parse the DSF header and fmt/data chunks.
-2. Deinterleave per-channel DSF block storage correctly and discard block padding using the declared sample count.
-3. Convert each channel with independent DsdToPcm contexts.
-4. Compensate the fractional output delay and trim to the exact target PCM frame count.
-5. Record source DSD rate, target PCM rate, 10/147 ratio, filter parameters, delay compensation and implementation version in JSON metadata.
+The current DsfReader parses the DSF header, fmt/data chunk geometry, stereo channel blocks, and declared per-channel sample count. It deinterleaves channel blocks, unpacks LSB-first bits, and discards final block padding. DsfToPcm connects this reader to independent left/right 10/147 resamplers. The remaining integration work is to compensate the fractional output delay, trim to the exact target PCM frame count, and record source DSD rate, target PCM rate, 10/147 ratio, filter parameters, delay compensation and implementation version in JSON metadata.
 
 ## Not implemented / not qualified
 
-- DSF container parser and channel-block deinterleaver.
 - DFF/DSDIFF input.
 - Delay-compensated finite-file conversion and exact duration trimming.
 - Full-scale, ultrasonic-noise, alias, passband ripple and long-record certification across all four rates.
