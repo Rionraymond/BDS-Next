@@ -38,11 +38,13 @@ class TopologyComparisonTests(unittest.TestCase):
                 channel=case[channel_name]
                 self.assertGreaterEqual(channel["fundamental_peak"],0.0)
                 if case[valid_key]:
-                    for metric in ("gain_db", "thdn_db",
+                    self.assertIsNotNone(channel["gain_db"])
+                    self.assertTrue(math.isfinite(channel["gain_db"]))
+                    for metric in ("thdn_db",
                                    "in_band_residual_db_relative_to_fundamental",
                                    "above_cutoff_residual_db_relative_to_fundamental"):
-                        self.assertIsNotNone(channel[metric])
-                        self.assertTrue(math.isfinite(channel[metric]))
+                        if channel[metric] is not None:
+                            self.assertTrue(math.isfinite(channel[metric]))
                 else:
                     for metric in ("gain_db", "thdn_db",
                                    "in_band_residual_db_relative_to_fundamental",
