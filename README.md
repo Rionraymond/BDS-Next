@@ -1,30 +1,29 @@
 # BDS-Next
 
-BDS-Next is the next-generation implementation of the experimental BDS audio format and codec. The project is designed around a Rust core, WebAssembly delivery, and a browser-based interface.
+BDS-Next is the next-generation implementation of the existing BDS audio codec. It retains the established **BDS1 v1 container and .bds extension** while developing independently validated BDS4/OSR32 and BDS8/OSR64 DSP profiles. The implementation targets a Rust core, WebAssembly delivery, and a browser-based interface.
 
-> **Status: BDSN v1.0 parser, seekable writer, and initial bounded-memory sequential reader implemented; container tests pass in CI.** Encoder DSP, DSD conversion, and browser integration remain under development.
+> **Current container direction: BDS1 v1 compatibility. No BDSN container or .bdsn output is used.** The Rust core now parses and writes the existing 44-byte BDS1 header, JSON metadata, and contiguous Radix-3 payload. Encoder DSP, reconstruction, input adapters, and browser integration remain under development.
 
 ## Core design
 
 - **BDS4 / OSR32:** ordinary PCM from 44.1 through 96 kHz, inclusive.
-- **BDS8 / OSR64:** ordinary PCM at any non-zero rate (including 96 kHz and below), plus all DSD/DSF sources after conversion to PCM. BDS4 and BDS8 intentionally overlap from 44.1–96 kHz.
-- Preserve ordinary PCM source bit depth and sample rate; do not impose a universal 192 kHz ceiling.
-- Convert DSD/DSF to the defined PCM target rate before encoding and record source/conversion provenance.
-- Keep encoder, container, decoder, resampler, and browser playback responsibilities separate.
+- **BDS8 / OSR64:** ordinary PCM at any non-zero rate, including 96 kHz and below, plus all DSD/DSF sources after conversion to PCM. BDS4 and BDS8 intentionally overlap from 44.1–96 kHz.
+- Preserve ordinary PCM source sample rate and bit depth; do not silently upsample.
+- Convert DSD/DSF to the defined PCM target rate before encoding and record source/conversion provenance in JSON metadata.
+- Preserve BDS1 v1 header, JSON metadata, Radix-3 packing, payload CRC32, and .bds extension.
+- Process large audio incrementally while keeping the on-disk payload contiguous.
 - Prioritize stable, measurable audio fidelity over compression ratio.
 - Do not claim lossless or bit-perfect behavior without round-trip evidence.
 
-## Container v1
+## Existing BDS1 v1 container
 
-BDSN v1.0 defines a 160-byte little-endian header, typed metadata records, independently checksummed ternary-symbol chunks, and an optional BDIX seek index. See [docs/BDSN_CONTAINER_V1.md](docs/BDSN_CONTAINER_V1.md).
+The format uses a 44-byte little-endian header, UTF-8 JSON metadata (maximum 1 MiB), and a contiguous ternary payload. Five ternary symbols are packed per byte using big-endian radix-3 digits. CRC-32/ISO-HDLC covers the payload only. The OSR field identifies BDS4 (32) or BDS8 (64). See [docs/FORMAT_SPEC.md](docs/FORMAT_SPEC.md).
 
 ## Rust core
 
-The Rust crate provides a structural parser, seekable writer, and an initial bounded-memory sequential reader. The writer emits metadata and validated chunks incrementally, optionally writes BDIX, then patches the finalized header and CRCs. The sequential reader reads one chunk into a caller-provided buffer; indexed seeking and non-seekable input adapters are not implemented yet.
+The Rust crate is named bds-core. It provides a full-slice parser, incremental payload writer, and bounded-buffer sequential reader for BDS1 v1. The writer patches the existing 44-byte header at finalization; it does not add chunk headers or a seek index.
 
-The writer currently targets seekable Write + Seek sinks and keeps a bounded in-memory list of index entries, capped at one million chunks. The whole-buffer parser accepts a complete finalized byte slice; the sequential reader requires a seekable input and skips BDIX entry validation. Browser-specific streaming I/O remains future work.
-
-CI runs formatting, tests, and Clippy. Passing these checks validates only the covered container behavior, not encoder/decoder audio fidelity.
+Container tests validate BDS1 layout, metadata, payload geometry, Radix-3 range/padding, CRC32, and OSR32/OSR64 profile identification. Passing these checks does not validate encoder/decoder audio fidelity.
 
 ## DSD conversion targets
 
@@ -40,16 +39,16 @@ These are design targets, not claims of implemented or validated conversion. DSD
 ## Repository layout
 
 - docs/ — format, DSP, encoder, and architecture specifications.
-- rust/ — Rust container parser, writer, and tests.
+- rust/ — Rust BDS1 parser, writer, streaming reader, and tests.
+- tools/ — deterministic DSP stimuli, FIR, spectral, and experimental modulator references.
 - web/ — planned browser application.
-- tests/ and fixtures/ — future conformance fixtures.
 
 ## Development principles
 
-1. Preserve the validated legacy BDS decoder as a separate compatibility target.
-2. Never reinterpret legacy BDS1 as BDSN.
-3. Keep source PCM, converted PCM, and encoded symbol rates distinct.
-4. Use chunked processing and bounded memory for long files.
+1. Preserve the existing BDS1 v1 .bds layout and extension.
+2. Keep BDS4/OSR32 and BDS8/OSR64 distinguishable through the existing OSR field.
+3. Keep source PCM, converted PCM, and encoded PCM rates distinct in metadata and processing.
+4. Use bounded-buffer processing without changing the contiguous on-disk payload.
 5. Validate each OSR and sample-rate profile independently.
 6. Treat browser output-device limits separately from codec input support.
 
