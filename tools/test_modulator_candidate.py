@@ -72,12 +72,28 @@ class ModulatorCandidateTests(unittest.TestCase):
             self.assertEqual(stream.overloads, whole.overload_count)
 
     def test_invalid_samples_and_configuration_are_rejected(self) -> None:
-        for bad in (float("nan"), float("inf"), 1.01, -1.01):
+        for bad in (float("nan"), float("inf"), 2.01, -2.01):
             with self.assertRaises(ValueError):
                 process((bad,), BDS4_CANDIDATE)
         with self.assertRaises(ValueError):
             process((0.0,), BDS4_CANDIDATE.__class__(
                 "bad", 16, 2.0, -1.0))
+
+    def test_finite_interpolator_overshoot_is_accepted(self) -> None:
+        result = process((1.05, -1.05, 0.1), BDS4_CANDIDATE)
+        self.assertEqual(len(result.symbols), 3)
+        self.assertEqual(result.clipped_input_count, 2)
+
+    def test_invalid_block_does_not_partially_advance_state(self) -> None:
+        stream = TernaryModulator(BDS4_CANDIDATE)
+        stream.process((0.1, -0.2))
+        before = (stream.s1, stream.s2, stream.peak1, stream.peak2,
+                  stream.overloads, stream.clipped)
+        with self.assertRaises(ValueError):
+            stream.process((0.3, float("nan")))
+        after = (stream.s1, stream.s2, stream.peak1, stream.peak2,
+                 stream.overloads, stream.clipped)
+        self.assertEqual(after, before)
 
     def test_overload_is_reported_not_hidden_by_a_clamp(self) -> None:
         result = process((0.999,) * 8192, BDS4_CANDIDATE)

@@ -65,10 +65,10 @@ class TernaryModulator:
         self.overloads=self.clipped=0
     def process(self,samples:Iterable[float])->ModulatorResult:
         symbols=[]; counts={-1:0,0:0,1:0}
-        for raw in samples:
-            x=float(raw)
-            if not math.isfinite(x) or abs(x)>1.0:
-                raise ValueError("input must be finite and normalized to [-1, 1]")
+        values=tuple(float(raw) for raw in samples)
+        if any(not math.isfinite(x) or abs(x)>2.0 for x in values):
+            raise ValueError("modulator input must be finite and within [-2, 2]")
+        for x in values:
             if abs(x)>0.95: self.clipped+=1
             v=x+self.config.feedback_1*self.s1+self.config.feedback_2*self.s2
             q=_quantize(v); error=v-q
