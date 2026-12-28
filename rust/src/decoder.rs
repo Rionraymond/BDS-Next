@@ -442,7 +442,7 @@ impl<R: Read + Seek> BdsStreamDecoder<R> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dsp::{design_interpolator_for_rate, StereoDsp};
+    use crate::dsp::{design_interpolator_for_rate, ChannelEncoder, StereoDsp};
     use crate::encoder::BdsEncoder;
     use crate::Profile;
     use std::io::Cursor;
@@ -493,6 +493,8 @@ mod tests {
             let (bytes, pcm_left, pcm_right) = encoded(profile, rate, 257);
             let parsed = crate::parse_bds(&bytes).unwrap();
             let design = design_interpolator_for_rate(osr, rate, None, None, 80.0).unwrap();
+            let metadata_design = decoder_filter_design(osr, rate, &parsed.metadata).unwrap();
+            assert_eq!(metadata_design.taps, design.taps, "{profile:?} filter coefficients");
             let expected = design.group_delay_output_samples as usize;
             let (pre_left, pre_right) =
                 decode_pre_roll(&parsed.metadata, expected).unwrap().unwrap();
@@ -672,6 +674,38 @@ mod tests {
             short_decoder.process_payload_chunk(chunk).unwrap();
         }
         assert_eq!(short_decoder.finish(), Err(DecoderError::PayloadSizeMismatch));
+    }
+
+    #[test]
+    fn bds_payload_symbols_match_the_delay_advanced_stereo_reference() {
+        for (profile, rate, osr) in [
+            (Profile::Bds4, 44_100, 32usize),
+            (Profile::Bds8, 48_000, 64usize),
+        ] {
+            let (bytes, pcm_left, pcm_right) = encoded(profile, rate, 257);
+            let parsed = crate::parse_bds(&bytes).unwrap();
+            let design = design_interpolator_for_rate(osr, rate, None, None, 80.0).unwrap();
+            let delay = design.group_delay_output_samples as usize;
+            let mut unpacker = TernaryUnpacker::new(parsed.header.symbol_count()).unwrap();
+            let actual = unpacker.push(&parsed.payload).unwrap();
+            unpacker.finish().unwrap();
+
+            let mut left_encoder = ChannelEncoder::new(profile, rate, None, None).unwrap();
+            let mut right_encoder = ChannelEncoder::new(profile, rate, None, None).unwrap();
+            let mut left_symbols = left_encoder.process(&pcm_left).unwrap();
+            let mut right_symbols = right_encoder.process(&pcm_right).unwrap();
+            let zeros = vec![0.0; delay / osr];
+            left_symbols.extend(left_encoder.process(&zeros).unwrap());
+            right_symbols.extend(right_encoder.process(&zeros).unwrap());
+
+            let mut expected = Vec::with_capacity(actual.len());
+            for frame in 0..pcm_left.len() {
+                let start = delay + frame * osr;
+                expected.extend_from_slice(&left_symbols[start..start + osr]);
+                expected.extend_from_slice(&right_symbols[start..start + osr]);
+            }
+            assert_eq!(actual, expected, "{profile:?} payload symbol sequence");
+        }
     }
 
 }
