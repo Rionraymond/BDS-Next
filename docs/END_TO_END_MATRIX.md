@@ -39,3 +39,7 @@ The full-chain reference now exposes interpolation delay, reconstruction/decimat
 `tools/fractional_delay.py` provides an offline Blackman-windowed-sinc helper that advances a finite delayed signal by a known non-negative delay. It returns only the interior region with complete interpolation support and reports the first retained input index. Integer delays use an exact sample shift. The helper is intended for controlled reference analysis, not real-time playback.
 
 Regression tests cover a fractional-delay coherent tone, exact zero-delay behavior, invalid values, short input, and recomposition of the full-chain delay components. The existing steady-state matrix still reports unaligned THD+N; applying an offline alignment to that matrix is a separate validation step. The helper does not change BDS1 file layout or codec behavior.
+
+## Validation note
+
+GitHub Actions run #159 (`52290613543`, commit `3714c05e2f94ae17b493ff3bca1ade200b12b9cd`) passed the full workflow, including 84 Python tests and the 40-case reconstructed-PCM matrix. This run validates the fractional-delay coherent-tone helper and exact integer/zero-delay handling. The additional explicit delay-component recomposition test for both BDS profiles is in follow-up run #160 and remains pending at the time of this note.
