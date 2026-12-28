@@ -40,4 +40,6 @@ The current DsfReader parses the DSF header, fmt/data chunk geometry, stereo cha
 - Listening validation and comparison against a trusted DSD decoder.
 - Browser DSD/DSF input.
 
-The converter is a building block only. Successful unit tests establish rate mapping, filter invariants, state continuity and finite output; they do not establish DSD audio quality.
+The aligned result is float64 PCM in memory. It is not automatically quantized to the BDS container's supported 16/24-bit PCM source depth. A production DSD-to-BDS path still needs an explicit 24-bit quantization/dither policy and inter-sample peak/headroom policy; silently clipping or scaling the converted signal is not acceptable.
+
+The converter is a building block only. Successful unit tests establish rate mapping, filter invariants, state continuity, fractional-delay interpolation and finite output; they do not establish DSD audio quality.
