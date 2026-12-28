@@ -48,3 +48,6 @@ The design target is not equivalent to measured end-to-end response. The modulat
 - The DSD 10/147 resampler and streaming stereo DSF reader are implemented experimentally, including fractional-delay compensation, nominal duration trimming and conversion provenance. The whole-file conversion path buffers PCM and is not production-qualified.
 - wasm-bindgen bindings, a Vite browser WAV worker, and a BDS1 CRC smoke test are implemented. AudioWorklet playback, large-file OPFS spooling, browser DSD/DSF input and device output verification are not implemented.
 - No lossless, transparent or bit-perfect claim is warranted.
+
+
+The shared Python/Rust interpolation FIR design rounds the even filter order up to a multiple of 2 × OSR. Its linear-phase delay is therefore an integer number of source PCM frames, enabling finite-file startup trimming and tail completion without changing symbol phase ordering.

@@ -75,7 +75,11 @@ def design_interpolator(osr: int, attenuation_db: float=80.0,
     fs=stopband_edge_input_nyquist/(2*osr)
     dw=2*math.pi*(fs-fp)
     order=math.ceil((attenuation_db-8)/(2.285*dw))
-    if order%2: order+=1
+    # Keep the linear-phase group delay on a PCM-frame boundary. This lets
+    # the finite-file encoder discard startup latency and append the exact FIR
+    # tail without changing the BDS1 frame/channel/phase ordering.
+    quantum=2*osr
+    order=((order+quantum-1)//quantum)*quantum
     count=order+1; mid=order/2
     beta=_kaiser_beta(attenuation_db); denom=_i0(beta)
     raw=[]

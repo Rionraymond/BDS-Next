@@ -619,9 +619,9 @@ mod tests {
     fn filter_design_matches_profile_bandwidth_policy() {
         let d = design_interpolator_for_rate(32, 44_100, None, None, 80.0).unwrap();
         assert!((d.source_cutoff_hz - 20_000.0).abs() < 1e-9);
-        assert_eq!(d.taps.len(), 3455);
-        assert!((d.taps[0] - (-1.5638875335997152e-5)).abs() < 1e-14);
-        assert!((d.taps[1727] - 0.9535120205919677).abs() < 1e-12);
+        assert_eq!(d.taps.len(), 3457);
+        assert!((d.taps[0] - (-1.574598013566829e-5)).abs() < 1e-14);
+        assert!((d.taps[1728] - 0.9535129289673627).abs() < 1e-12);
         assert!((d.taps.iter().sum::<f64>() - 32.0).abs() < 1e-10);
         assert!(d.taps.iter().zip(d.taps.iter().rev()).all(|(a,b)| (a-b).abs() < 1e-14));
     }
@@ -630,22 +630,22 @@ mod tests {
     fn fir_design_matches_python_reference_rate_and_cutoff_matrix() {
         // Values are shared golden fixtures with tools/fir_design.py.
         let fixtures = [
-            (32, 44_100, None, None, 3455usize, 20_000.0, 2_050.0,
-             -1.5638875335997152e-5, 0.9535120205919677),
-            (32, 96_000, None, None, 3211usize, 43_200.0, 4_800.0,
-             -1.5150410015524397e-5, 0.9500031506359979),
-            (64, 48_000, None, None, 6421usize, 21_600.0, 2_400.0,
-             -1.5150406488954683e-5, 0.9500029295032144),
-            (64, 192_000, None, None, 6421usize, 86_400.0, 9_600.0,
-             -1.5150406488954683e-5, 0.9500029295032144),
-            (64, 384_000, None, None, 6421usize, 172_800.0, 19_200.0,
-             -1.5150406488954683e-5, 0.9500029295032144),
-            (64, 768_000, None, None, 6421usize, 345_600.0, 38_400.0,
-             -1.5150406488954683e-5, 0.9500029295032144),
-            (64, 1_536_000, None, None, 6421usize, 691_200.0, 76_800.0,
-             -1.5150406488954683e-5, 0.9500029295032144),
-            (64, 192_000, Some(30_000.0), None, 6421usize, 30_000.0, 9_600.0,
-             9.162351073919486e-6, 0.36251074088436763),
+            (32, 44_100, None, None, 3457usize, 20_000.0, 2_050.0,
+             -1.574598013566829e-5, 0.9535129289673627),
+            (32, 96_000, None, None, 3265usize, 43_200.0, 4_800.0,
+             1.6475505247940857e-5, 0.9500033172246896),
+            (64, 48_000, None, None, 6529usize, 21_600.0, 2_400.0,
+             1.64755094841768e-5, 0.9500035614926582),
+            (64, 192_000, None, None, 6529usize, 86_400.0, 9_600.0,
+             1.64755094841768e-5, 0.9500035614926582),
+            (64, 384_000, None, None, 6529usize, 172_800.0, 19_200.0,
+             1.64755094841768e-5, 0.9500035614926582),
+            (64, 768_000, None, None, 6529usize, 345_600.0, 38_400.0,
+             1.64755094841768e-5, 0.9500035614926582),
+            (64, 1_536_000, None, None, 6529usize, 691_200.0, 76_800.0,
+             1.64755094841768e-5, 0.9500035614926582),
+            (64, 192_000, Some(30_000.0), None, 6529usize, 30_000.0, 9_600.0,
+             1.6668223254140415e-5, 0.36250581358620976),
         ];
         for (osr, rate, cutoff, transition, count, expected_cutoff, expected_transition,
              first_tap, center_tap) in fixtures {
@@ -830,18 +830,35 @@ mod tests {
             assert!(delay.is_finite() && delay > 0.0);
             assert!(advance > 0);
             assert!(advance <= encoder.interpolation_drain_frames());
-            assert!(encoder.interpolation_residual_delay_samples().abs() <= 0.5);
+            assert!(encoder.interpolation_residual_delay_samples().abs() < 1e-12);
         }
     }
 
     #[test]
-    fn symbol_only_encoder_matches_diagnostic_dsp_symbols() {
+    fn symbol_only_encoder_matches_delay_aligned_channel_reference() {
         let left: Vec<f64> = (0..257).map(|i| 0.1 * (i as f64 * 0.017).sin()).collect();
         let right: Vec<f64> = (0..257).map(|i| 0.08 * (i as f64 * 0.021 + 0.4).sin()).collect();
-        let mut diagnostic = StereoDsp::new(Profile::Bds8, 48_000, None, None).unwrap();
-        let expected = diagnostic.process(&left, &right).unwrap().interleaved_symbols;
+        let mut left_ref = ChannelEncoder::new(Profile::Bds8, 48_000, None, None).unwrap();
+        let mut right_ref = ChannelEncoder::new(Profile::Bds8, 48_000, None, None).unwrap();
+        let delay = left_ref.design.group_delay_output_samples as usize;
+        let osr = Profile::Bds8.osr() as usize;
+        let expected_symbols = left.len() * osr;
+        let mut left_all = left_ref.process(&left).unwrap();
+        let mut right_all = right_ref.process(&right).unwrap();
+        let drain_frames = left_ref.history_len();
+        let zeros = vec![0.0; drain_frames];
+        left_all.extend(left_ref.process(&zeros).unwrap());
+        right_all.extend(right_ref.process(&zeros).unwrap());
+        let mut expected = Vec::with_capacity(expected_symbols * 2);
+        for frame in 0..left.len() {
+            let start = delay + frame * osr;
+            expected.extend_from_slice(&left_all[start..start + osr]);
+            expected.extend_from_slice(&right_all[start..start + osr]);
+        }
         let mut encoder = StereoEncoder::new(Profile::Bds8, 48_000, None, None).unwrap();
-        assert_eq!(encoder.process(&left, &right).unwrap(), expected);
+        let mut actual = encoder.process(&left, &right).unwrap();
+        actual.extend(encoder.flush().unwrap());
+        assert_eq!(actual, expected);
     }
 
     #[test]
