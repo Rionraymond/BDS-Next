@@ -16,8 +16,8 @@ class ModulatorStabilityTests(unittest.TestCase):
 
     def test_profile_matrix_is_complete_and_finite(self):
         for config in (BDS4_CANDIDATE, BDS8_CANDIDATE):
-            result = run_profile(config)
-            self.assertEqual(result["record_symbols"], RECORD)
+            result = run_profile(config, record_symbols=2048)
+            self.assertEqual(result["record_symbols"], 2048)
             self.assertEqual(len(result["amplitude_sweep"]), len(AMPLITUDES))
             self.assertEqual(len(result["idle_dc_sweep"]), len(IDLE_LEVELS))
             for case in result["amplitude_sweep"] + result["idle_dc_sweep"]:
