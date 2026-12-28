@@ -24,9 +24,9 @@ class TernaryReconstructor:
         nyquist = input_sample_rate / 2.0
         if source_cutoff_hz is None:
             if transition_hz is None:
-                transition = min(nyquist * 0.10, max(0.0, nyquist - 20000.0))
-                if transition == 0.0:
-                    transition = nyquist * 0.10
+                transition = (min(nyquist * 0.10, nyquist - 20000.0)
+                              if input_sample_rate >= 44100
+                              else nyquist * 0.10)
             else:
                 transition = float(transition_hz)
             cutoff = nyquist - transition
