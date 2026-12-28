@@ -21,6 +21,16 @@ class FirDesignTests(unittest.TestCase):
             c=design_interpolator(osr)
             self.assertGreaterEqual(c.stopband_attenuation_db,79.5)
             self.assertLess(c.passband_ripple_db,0.01)
+    def test_20khz_is_inside_passband_for_44100_hz_input(self):
+        import cmath
+        for osr in (32,64):
+            c=design_interpolator(osr)
+            self.assertGreaterEqual(c.passband_edge_input_nyquist, 20000/(44100/2))
+            omega=2*math.pi*20000/(osr*44100)
+            response=sum(v*cmath.exp(-1j*omega*n) for n,v in enumerate(c.taps))/osr
+            level_db=20*math.log10(abs(response))
+            self.assertGreater(level_db,-0.01)
+            self.assertLess(level_db,0.01)
     def test_rejects_invalid_design_parameters(self):
         for args in ((16,), (32,20), (32,80,0.9,0.8), (32,80,0,1.1)):
             with self.assertRaises(ValueError): design_interpolator(*args)
