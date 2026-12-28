@@ -5,6 +5,7 @@
 //! DSF-style bytes (least-significant bit first). DSF container parsing,
 //! channel-block deinterleaving and quality qualification remain separate work.
 
+use std::collections::VecDeque;
 use std::f64::consts::PI;
 use std::io::Read;
 use serde_json::json;
@@ -24,6 +25,8 @@ pub enum DsdError {
     TruncatedDsf,
     Io,
     InsufficientTail,
+    MixedPcmModes,
+    InputNotExhausted,
 }
 impl std::fmt::Display for DsdError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -38,6 +41,8 @@ impl std::fmt::Display for DsdError {
             Self::TruncatedDsf => write!(f, "truncated DSF container data"),
             Self::Io => write!(f, "DSF input I/O error"),
             Self::InsufficientTail => write!(f, "DSD finite-stream output is too short for delay compensation"),
+            Self::MixedPcmModes => write!(f, "raw and delay-aligned DSF block APIs cannot be mixed"),
+            Self::InputNotExhausted => write!(f, "all DSF channel blocks must be read before flushing"),
         }
     }
 }
@@ -527,6 +532,102 @@ fn advance_fractional_delay(
     Ok(output)
 }
 
+/// Bounded-memory fractional-delay advance for a finite PCM stream. It uses
+/// the same 48-tap Blackman-windowed sinc kernel as advance_fractional_delay().
+#[derive(Debug, Clone)]
+pub struct FractionalDelayStream {
+    delay_frames: f64,
+    output_frames: u64,
+    input: VecDeque<f64>,
+    input_start: u64,
+    next_output: u64,
+    finished: bool,
+}
+impl FractionalDelayStream {
+    pub fn new(delay_frames: f64, output_frames: u64) -> Result<Self, DsdError> {
+        if !delay_frames.is_finite() || delay_frames < 24.0 {
+            return Err(DsdError::InvalidFilterEdges);
+        }
+        Ok(Self {
+            delay_frames, output_frames, input: VecDeque::new(),
+            input_start: 0, next_output: 0, finished: false,
+        })
+    }
+
+    /// Feed a causal PCM block. Only the small interpolation look-ahead window
+    /// is retained; older samples are discarded as soon as they are no longer used.
+    pub fn process(&mut self, samples: &[f64]) -> Result<Vec<f64>, DsdError> {
+        if self.finished { return Err(DsdError::ProcessAfterFlush); }
+        if samples.iter().any(|sample| !sample.is_finite()) {
+            return Err(DsdError::InvalidFilterEdges);
+        }
+        let mut output = Vec::new();
+        for chunk in samples.chunks(256) {
+            self.input.extend(chunk.iter().copied());
+            output.extend(self.emit_ready(false)?);
+        }
+        Ok(output)
+    }
+
+    pub fn finish(&mut self) -> Result<Vec<f64>, DsdError> {
+        if self.finished { return Ok(Vec::new()); }
+        let output = self.emit_ready(true)?;
+        self.finished = true;
+        Ok(output)
+    }
+
+    pub fn buffered_samples(&self) -> usize { self.input.len() }
+    pub fn output_samples_emitted(&self) -> u64 { self.next_output }
+
+    fn emit_ready(&mut self, finalizing: bool) -> Result<Vec<f64>, DsdError> {
+        const HALF: u64 = 24;
+        let mut output = Vec::new();
+        while self.next_output < self.output_frames {
+            let position = self.next_output as f64 + self.delay_frames;
+            let center = position.floor() as u64;
+            let first = center.checked_sub(HALF - 1).ok_or(DsdError::InsufficientTail)?;
+            let last = center.checked_add(HALF).ok_or(DsdError::CounterOverflow)?;
+            let available_end = self.input_start.checked_add(self.input.len() as u64)
+                .ok_or(DsdError::CounterOverflow)?;
+            if last >= available_end {
+                if finalizing { return Err(DsdError::InsufficientTail); }
+                break;
+            }
+            if first < self.input_start { return Err(DsdError::InsufficientTail); }
+            let mut weighted = 0.0;
+            let mut weight_sum = 0.0;
+            for index in first..=last {
+                let sample_index = usize::try_from(index - self.input_start)
+                    .map_err(|_| DsdError::CounterOverflow)?;
+                let sample = *self.input.get(sample_index).ok_or(DsdError::InsufficientTail)?;
+                let distance = position - index as f64;
+                let normalized = distance / HALF as f64;
+                if normalized.abs() >= 1.0 { continue; }
+                let window = 0.42 + 0.5 * (PI * normalized).cos()
+                    + 0.08 * (2.0 * PI * normalized).cos();
+                let weight = sinc(distance) * window;
+                weighted += sample * weight;
+                weight_sum += weight;
+            }
+            if weight_sum.abs() < 1e-15 { return Err(DsdError::InvalidFilterEdges); }
+            output.push(weighted / weight_sum);
+            self.next_output = self.next_output.checked_add(1)
+                .ok_or(DsdError::CounterOverflow)?;
+            if self.next_output < self.output_frames {
+                let next_position = self.next_output as f64 + self.delay_frames;
+                let next_center = next_position.floor() as u64;
+                let next_first = next_center.saturating_sub(HALF - 1);
+                while self.input_start < next_first {
+                    self.input.pop_front().ok_or(DsdError::InsufficientTail)?;
+                    self.input_start = self.input_start.checked_add(1)
+                        .ok_or(DsdError::CounterOverflow)?;
+                }
+            }
+        }
+        Ok(output)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct StereoDsdPcmFile {
     pub sample_rate_hz: u32,
@@ -540,37 +641,89 @@ pub struct StereoDsdPcmFile {
 
 /// Streaming DSF container reader connected to the independent stereo
 /// 10/147 converter. Returned PCM is causal and still includes filter latency.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DsfPcmMode { Unset, Raw, Aligned }
+
+/// Streaming DSF reader and 10/147 converter. The aligned API adds a bounded
+/// fractional-delay look-ahead queue and emits exactly the nominal PCM duration.
 pub struct DsfToPcm<R: Read> {
     pub reader: DsfReader<R>,
     converter: StereoDsdToPcm,
+    left_aligner: FractionalDelayStream,
+    right_aligner: FractionalDelayStream,
+    mode: DsfPcmMode,
 }
 impl<R: Read> DsfToPcm<R> {
     pub fn new(input: R) -> Result<Self, DsdError> {
         let reader = DsfReader::new(input)?;
         let converter = StereoDsdToPcm::default_for_rate(reader.info.sample_rate_hz)?;
-        Ok(Self { reader, converter })
+        let delay = converter.left.group_delay_output_frames();
+        let frames = reader.info.nominal_pcm_frames;
+        let left_aligner = FractionalDelayStream::new(delay, frames)?;
+        let right_aligner = FractionalDelayStream::new(delay, frames)?;
+        Ok(Self { reader, converter, left_aligner, right_aligner, mode: DsfPcmMode::Unset })
     }
+
+    /// Causal PCM block API. Do not mix this with the aligned block API.
     pub fn process_next_block(&mut self) -> Result<Option<StereoDsdPcmBlock>, DsdError> {
+        if self.mode == DsfPcmMode::Aligned { return Err(DsdError::MixedPcmModes); }
+        self.mode = DsfPcmMode::Raw;
         match self.reader.read_next_bits_block()? {
             Some((left, right)) => Ok(Some(self.converter.process_bits(&left, &right)?)),
             None => Ok(None),
         }
     }
+
+    /// Delay-compensated PCM blocks with a fixed-size fractional-delay buffer.
+    /// Empty output blocks are valid while the 24-sample look-ahead fills.
+    pub fn process_next_aligned_block(&mut self) -> Result<Option<StereoDsdPcmBlock>, DsdError> {
+        if self.mode == DsfPcmMode::Raw { return Err(DsdError::MixedPcmModes); }
+        self.mode = DsfPcmMode::Aligned;
+        match self.reader.read_next_bits_block()? {
+            Some((left_bits, right_bits)) => {
+                let causal = self.converter.process_bits(&left_bits, &right_bits)?;
+                let left = self.left_aligner.process(&causal.left)?;
+                let right = self.right_aligner.process(&causal.right)?;
+                if left.len() != right.len() { return Err(DsdError::CounterOverflow); }
+                Ok(Some(StereoDsdPcmBlock {
+                    left, right, input_bits_processed_per_channel: causal.input_bits_processed_per_channel,
+                }))
+            }
+            None => Ok(None),
+        }
+    }
+
+    /// Flush the raw causal converter. All DSF blocks must be consumed first.
     pub fn flush(&mut self) -> Result<StereoDsdPcmBlock, DsdError> {
+        if self.mode == DsfPcmMode::Aligned { return Err(DsdError::MixedPcmModes); }
+        if self.reader.remaining_bits != 0 { return Err(DsdError::InputNotExhausted); }
+        self.mode = DsfPcmMode::Raw;
         self.converter.flush()
     }
 
-    /// Convenience whole-file conversion. Buffers the converted PCM, removes
-    /// the known fractional FIR delay, and trims to the nominal 10/147 duration.
-    /// Large-file applications should use the block API with a bounded spool.
-    pub fn convert_aligned(mut self) -> Result<StereoDsdPcmFile, DsdError> {
+    /// Flush the DSF FIR tail through the bounded delay aligners. The returned
+    /// block completes the exact nominal PCM frame count.
+    pub fn flush_aligned(&mut self) -> Result<StereoDsdPcmBlock, DsdError> {
+        if self.mode == DsfPcmMode::Raw { return Err(DsdError::MixedPcmModes); }
+        if self.reader.remaining_bits != 0 { return Err(DsdError::InputNotExhausted); }
+        self.mode = DsfPcmMode::Aligned;
+        let causal_tail = self.converter.flush()?;
+        let mut left = self.left_aligner.process(&causal_tail.left)?;
+        let mut right = self.right_aligner.process(&causal_tail.right)?;
+        left.extend(self.left_aligner.finish()?);
+        right.extend(self.right_aligner.finish()?);
+        if left.len() != right.len() { return Err(DsdError::CounterOverflow); }
+        Ok(StereoDsdPcmBlock {
+            left, right, input_bits_processed_per_channel: causal_tail.input_bits_processed_per_channel,
+        })
+    }
+
+    pub fn conversion_metadata(&self) -> Result<serde_json::Value, DsdError> {
         let info = self.reader.info;
         let mapping = dsd_rate_mapping(info.sample_rate_hz)?;
-        let expected = usize::try_from(info.nominal_pcm_frames)
-            .map_err(|_| DsdError::CounterOverflow)?;
         let filter = &self.converter.left.filter;
         let delay = self.converter.left.group_delay_output_frames();
-        let conversion_metadata = json!({
+        Ok(json!({
             "source": {
                 "container": "DSF",
                 "sample_rate_hz": info.sample_rate_hz,
@@ -591,24 +744,31 @@ impl<R: Read> DsfToPcm<R> {
                 "group_delay_compensated": true,
                 "output_frames": info.nominal_pcm_frames
             }
-        });
+        }))
+    }
+
+    /// Convenience whole-file conversion built on the bounded aligned block API.
+    pub fn convert_aligned(mut self) -> Result<StereoDsdPcmFile, DsdError> {
+        let info = self.reader.info;
+        let mapping = dsd_rate_mapping(info.sample_rate_hz)?;
+        let conversion_metadata = self.conversion_metadata()?;
         let mut left = Vec::new();
         let mut right = Vec::new();
-        while let Some(block) = self.process_next_block()? {
+        while let Some(block) = self.process_next_aligned_block()? {
             left.extend(block.left);
             right.extend(block.right);
         }
-        let tail = self.flush()?;
+        let tail = self.flush_aligned()?;
         left.extend(tail.left);
         right.extend(tail.right);
-        let aligned_left = advance_fractional_delay(&left, delay, expected)?;
-        let aligned_right = advance_fractional_delay(&right, delay, expected)?;
+        if left.len() as u64 != info.nominal_pcm_frames || right.len() as u64 != info.nominal_pcm_frames {
+            return Err(DsdError::InsufficientTail);
+        }
         Ok(StereoDsdPcmFile {
             sample_rate_hz: mapping.pcm_rate_hz,
             source_dsd_rate_hz: info.sample_rate_hz,
             source_bits_per_channel: info.sample_count_per_channel,
-            left: aligned_left,
-            right: aligned_right,
+            left, right,
             group_delay_compensated: true,
             metadata: conversion_metadata,
         })
@@ -984,4 +1144,34 @@ mod tests {
         let tail = &result.samples[result.samples.len() - 16..];
         for sample in tail { assert!((*sample - 1.0).abs() < 1e-5); }
     }
+    #[test]
+    fn fractional_delay_stream_matches_whole_buffer_and_stays_bounded() {
+        let delay = 25.07482993197279;
+        let input: Vec<f64> = (0..5000).map(|i| {
+            (2.0 * PI * 0.013 * i as f64).sin() + 0.2 * (2.0 * PI * 0.17 * i as f64).cos()
+        }).collect();
+        let expected = advance_fractional_delay(&input, delay, 4800).unwrap();
+        let mut stream = FractionalDelayStream::new(delay, 4800).unwrap();
+        let mut actual = Vec::new();
+        let mut maximum_buffered = 0usize;
+        let mut start = 0usize;
+        for size in [1usize, 17, 256, 31, 512, 7, 1024, 3152] {
+            if start >= input.len() { break; }
+            let end = (start + size).min(input.len());
+            actual.extend(stream.process(&input[start..end]).unwrap());
+            maximum_buffered = maximum_buffered.max(stream.buffered_samples());
+            start = end;
+        }
+        if start < input.len() {
+            actual.extend(stream.process(&input[start..]).unwrap());
+            maximum_buffered = maximum_buffered.max(stream.buffered_samples());
+        }
+        actual.extend(stream.finish().unwrap());
+        assert_eq!(actual.len(), expected.len());
+        assert!(actual.iter().zip(&expected).all(|(a,b)| (a-b).abs() < 1e-13));
+        assert!(maximum_buffered <= 305, "delay queue grew to {maximum_buffered} samples");
+        assert!(stream.finish().unwrap().is_empty());
+        assert_eq!(stream.process(&[0.0]), Err(DsdError::ProcessAfterFlush));
+    }
+
 }
