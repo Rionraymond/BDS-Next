@@ -529,32 +529,35 @@ mod tests {
     }
 
     #[test]
-    fn decoder_matches_steady_state_of_full_dsp_reference() {
-        let (bytes, left, right) = encoded(Profile::Bds4, 44_100, 257);
-        let decoded = BdsStreamDecoder::new(Cursor::new(bytes)).unwrap().decode_all().unwrap();
-        let mut reference = StereoDsp::new(Profile::Bds4, 44_100, None, None).unwrap();
-        let first = reference.process(&left, &right).unwrap();
-        let tail = reference.flush().unwrap();
-        let design = design_interpolator_for_rate(32, 44_100, None, None, 80.0).unwrap();
-        let delay_frames = (design.group_delay_output_samples as usize) / 32;
-        let mut expected_left = first.left_pcm;
-        expected_left.extend(tail.left_pcm);
-        let mut expected_right = first.right_pcm;
-        expected_right.extend(tail.right_pcm);
-        // The encoder stores the discarded interpolation pre-roll in metadata.
-        // The decoder primes its reconstruction FIR with that history, so output
-        // begins aligned to source frame zero (the full causal chain is delayed 2D).
-        let decoded_start = 0;
-        let reference_start = delay_frames * 2;
-        let compare_frames = left.len();
-        assert!(expected_left.len() >= reference_start + compare_frames);
-        assert!(expected_right.len() >= reference_start + compare_frames);
-        assert!(decoded.left[decoded_start..].iter()
-            .zip(&expected_left[reference_start..reference_start + compare_frames])
-            .all(|(a,b)| (a-b).abs() < 1e-12));
-        assert!(decoded.right[decoded_start..].iter()
-            .zip(&expected_right[reference_start..reference_start + compare_frames])
-            .all(|(a,b)| (a-b).abs() < 1e-12));
+    fn decoder_matches_full_dsp_reference_for_bds4_and_bds8() {
+        for (profile, rate, osr) in [
+            (Profile::Bds4, 44_100, 32usize),
+            (Profile::Bds8, 48_000, 64usize),
+        ] {
+            let (bytes, left, right) = encoded(profile, rate, 257);
+            let decoded = BdsStreamDecoder::new(Cursor::new(bytes)).unwrap().decode_all().unwrap();
+            let mut reference = StereoDsp::new(profile, rate, None, None).unwrap();
+            let first = reference.process(&left, &right).unwrap();
+            let tail = reference.flush().unwrap();
+            let design = design_interpolator_for_rate(osr, rate, None, None, 80.0).unwrap();
+            let delay_frames = (design.group_delay_output_samples as usize) / osr;
+            let mut expected_left = first.left_pcm;
+            expected_left.extend(tail.left_pcm);
+            let mut expected_right = first.right_pcm;
+            expected_right.extend(tail.right_pcm);
+            // Stored pre-roll primes reconstruction history; decoded frame zero
+            // aligns with the full causal chain after both FIR group delays.
+            let reference_start = delay_frames * 2;
+            let compare_frames = left.len();
+            assert!(expected_left.len() >= reference_start + compare_frames);
+            assert!(expected_right.len() >= reference_start + compare_frames);
+            assert!(decoded.left.iter()
+                .zip(&expected_left[reference_start..reference_start + compare_frames])
+                .all(|(a, b)| (a - b).abs() < 1e-12), "{profile:?} left-channel alignment");
+            assert!(decoded.right.iter()
+                .zip(&expected_right[reference_start..reference_start + compare_frames])
+                .all(|(a, b)| (a - b).abs() < 1e-12), "{profile:?} right-channel alignment");
+        }
     }
     #[test]
     fn block_decoder_matches_stream_reader_for_arbitrary_payload_chunks() {
