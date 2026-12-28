@@ -3,6 +3,8 @@ import "./style.css";
 const fileInput = document.querySelector("#file");
 const profileInput = document.querySelector("#profile");
 const encodeButton = document.querySelector("#encode");
+const previewButton = document.querySelector("#preview");
+const audioPreview = document.querySelector("#audio-preview");
 const cancelButton = document.querySelector("#cancel");
 const statusText = document.querySelector("#status");
 const detailsText = document.querySelector("#details");
@@ -13,6 +15,7 @@ let selectedFile = null;
 let worker = null;
 let running = false;
 let outputUrl = null;
+let previewRequested = false;
 
 function setStatus(message, details = "") {
   statusText.textContent = message;
@@ -30,6 +33,7 @@ function isDecodeOperation(file) {
 function setRunning(value) {
   running = value;
   encodeButton.disabled = value || !selectedFile;
+  previewButton.disabled = value || !isBdsFile(selectedFile);
   cancelButton.disabled = !value;
   fileInput.disabled = value;
   profileInput.disabled = value || isDsfFile(selectedFile) || isBdsFile(selectedFile);
@@ -40,6 +44,10 @@ function clearDownload() {
   outputUrl = null;
   downloadLink.hidden = true;
   downloadLink.removeAttribute("href");
+  audioPreview.pause();
+  audioPreview.removeAttribute("src");
+  audioPreview.load();
+  audioPreview.hidden = true;
 }
 
 fileInput.addEventListener("change", () => {
@@ -48,6 +56,8 @@ fileInput.addEventListener("change", () => {
   progressBar.style.width = "0%";
   encodeButton.disabled = !selectedFile || running;
   profileInput.disabled = running || isDsfFile(selectedFile) || isBdsFile(selectedFile);
+  previewButton.hidden = !isBdsFile(selectedFile);
+  previewButton.disabled = !isBdsFile(selectedFile) || running;
   encodeButton.textContent = isDecodeOperation(selectedFile) ? "Decode to WAV" : "Encode .bds";
   if (selectedFile) {
     if (isBdsFile(selectedFile)) {
@@ -62,13 +72,14 @@ fileInput.addEventListener("change", () => {
   }
 });
 
-encodeButton.addEventListener("click", async () => {
+async function startProcessing(saveToDisk) {
   if (!selectedFile || running) return;
   clearDownload();
   progressBar.style.width = "0%";
 
+  previewRequested = !saveToDisk;
   let outputHandle = null;
-  if (typeof window.showSaveFilePicker === "function") {
+  if (saveToDisk && typeof window.showSaveFilePicker === "function") {
     try {
       const decoding = isDecodeOperation(selectedFile);
       const base = selectedFile.name.replace(/\.(wav|dsf|bds)$/i, "") || "audio";
@@ -113,10 +124,14 @@ encodeButton.addEventListener("click", async () => {
           downloadLink.download = `${base}.wav`;
           downloadLink.textContent = `Download ${base}.wav (${message.sizeLabel})`;
           downloadLink.hidden = false;
-          setStatus("Decoding complete.", message.detail);
+          audioPreview.src = outputUrl;
+          audioPreview.hidden = false;
+          audioPreview.load();
+          setStatus(previewRequested ? "Preview ready. Press play to listen." : "Decoding complete.", message.detail);
         }
         progressBar.style.width = "100%";
         setRunning(false);
+        previewRequested = false;
         worker.terminate();
         worker = null;
         return;
@@ -152,11 +167,13 @@ encodeButton.addEventListener("click", async () => {
     } else if (message.type === "cancelled") {
       setStatus("Processing cancelled.");
       setRunning(false);
+      previewRequested = false;
       worker.terminate();
       worker = null;
     } else if (message.type === "error") {
       setStatus("Processing failed.", message.message);
       setRunning(false);
+      previewRequested = false;
       worker.terminate();
       worker = null;
     }
@@ -164,6 +181,7 @@ encodeButton.addEventListener("click", async () => {
   worker.onerror = (event) => {
     setStatus("Worker error.", event.message || "Unknown worker error");
     setRunning(false);
+    previewRequested = false;
     worker?.terminate();
     worker = null;
   };
@@ -173,7 +191,10 @@ encodeButton.addEventListener("click", async () => {
     requestedProfile: profileInput.value,
     outputHandle,
   });
-});
+}
+
+encodeButton.addEventListener("click", () => startProcessing(true));
+previewButton.addEventListener("click", () => startProcessing(false));
 
 cancelButton.addEventListener("click", () => {
   if (worker && running) worker.postMessage({ type: "cancel" });
