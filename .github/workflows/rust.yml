@@ -30,5 +30,7 @@ jobs:
         run: cargo test --all-targets
       - name: Run Clippy
         run: cargo clippy --all-targets -- -D warnings
+      - name: Test deterministic DSP stimulus generators
+        run: python3 -m unittest discover -s ../tools -p 'test_*.py' -v
       - name: Run reference DSP baseline matrix
         run: python3 ../tools/reference_dsp.py --frames 256
