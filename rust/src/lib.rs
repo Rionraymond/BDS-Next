@@ -5,12 +5,14 @@ mod crc32;
 mod header;
 mod index;
 mod metadata;
+mod stream;
 mod writer;
 
 pub use chunk::Chunk;
 pub use header::{Header, Profile, SourceKind};
 pub use index::{IndexEntry, SeekIndex};
 pub use metadata::MetadataRecord;
+pub use stream::{BdsnStreamReader, StreamChunk};
 pub use writer::{BdsnWriter, MetadataInput, WriterConfig};
 
 use std::convert::TryFrom;
