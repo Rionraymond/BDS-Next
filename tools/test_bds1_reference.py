@@ -27,6 +27,18 @@ def fixture(symbols, sample_rate=44_100, osr=32, metadata=None):
     return bytes(header) + metadata_bytes + bytes(payload)
 
 
+def packed_guard_hex(symbols):
+    padded = list(symbols)
+    while len(padded) % 5:
+        padded.append(0)
+    packed = bytearray()
+    for start in range(0, len(padded), 5):
+        digits = [value + 1 for value in padded[start:start + 5]]
+        packed.append(digits[0] * 81 + digits[1] * 27 + digits[2] * 9
+                      + digits[3] * 3 + digits[4])
+    return packed.hex()
+
+
 class Bds1ReferenceTests(unittest.TestCase):
     def test_valid_fixture_decodes_exact_radix3_symbols(self):
         symbols = [(-1, 0, 1)[index % 3] for index in range(64)]
@@ -60,6 +72,42 @@ class Bds1ReferenceTests(unittest.TestCase):
         struct.pack_into("<Q", wrong_size, 28, 12)
         with self.assertRaisesRegex(Bds1Error, "geometry"):
             parse_bds1(wrong_size)
+
+    def test_validates_paired_pre_and_post_roll_metadata(self):
+        guard = {
+            "encoding": "radix3-5-trits-per-byte-hex",
+            "symbols_per_channel": 9,
+            "left": packed_guard_hex([0] * 9),
+            "right": packed_guard_hex([1, -1, 0, 1, -1, 0, 1, -1, 0]),
+        }
+        metadata = {
+            "codec": "BDS", "profile": "BDS4", "osr": 32,
+            "interpolator_filter": {"group_delay_output_samples": 9},
+            "pre_roll": guard, "post_roll": guard,
+        }
+        parsed = parse_bds1(fixture([0] * 64, metadata=metadata))
+        self.assertEqual(parsed.metadata["pre_roll"]["symbols_per_channel"], 9)
+
+    def test_rejects_unpaired_or_non_neutral_boundary_guards(self):
+        guard = {
+            "encoding": "radix3-5-trits-per-byte-hex",
+            "symbols_per_channel": 9,
+            "left": packed_guard_hex([0] * 9),
+            "right": packed_guard_hex([0] * 9),
+        }
+        metadata = {
+            "codec": "BDS", "profile": "BDS4", "osr": 32,
+            "interpolator_filter": {"group_delay_output_samples": 9},
+            "pre_roll": guard, "post_roll": guard,
+        }
+        unpaired = dict(metadata)
+        unpaired.pop("post_roll")
+        with self.assertRaisesRegex(Bds1Error, "must be paired"):
+            parse_bds1(fixture([0] * 64, metadata=unpaired))
+        bad_padding = json.loads(json.dumps(metadata))
+        bad_padding["post_roll"]["left"] = bad_padding["post_roll"]["left"][:-2] + "78"
+        with self.assertRaisesRegex(Bds1Error, "padding"):
+            parse_bds1(fixture([0] * 64, metadata=bad_padding))
 
     def test_rejects_metadata_identity_and_reserved_field_mismatch(self):
         bad_metadata = fixture([0] * 64, metadata={"codec": "BDS", "profile": "BDS8", "osr": 64})

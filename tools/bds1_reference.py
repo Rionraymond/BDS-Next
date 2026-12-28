@@ -2,6 +2,8 @@
 from __future__ import annotations
 from dataclasses import dataclass
 import json
+import math
+import re
 import struct
 import sys
 import zlib
@@ -51,6 +53,43 @@ class ParsedBds1:
             raise Bds1Error("payload contains fewer symbols than declared")
 
 
+def _validate_boundary_guards(metadata: dict) -> None:
+    has_pre = "pre_roll" in metadata
+    has_post = "post_roll" in metadata
+    if has_pre != has_post:
+        raise Bds1Error("BDS1 pre-roll and post-roll metadata must be paired")
+    if not has_pre:
+        return
+    descriptor = metadata.get("interpolator_filter")
+    delay = descriptor.get("group_delay_output_samples") if isinstance(descriptor, dict) else None
+    if (not isinstance(delay, (int, float)) or not math.isfinite(delay)
+            or delay <= 0 or int(delay) != delay):
+        raise Bds1Error("BDS1 boundary guards require an integer interpolator group delay")
+    expected_symbols = int(delay)
+    expected_hex_length = ((expected_symbols + 4) // 5) * 2
+    padding_count = (5 - expected_symbols % 5) % 5
+    for name in ("pre_roll", "post_roll"):
+        guard = metadata[name]
+        if (not isinstance(guard, dict)
+                or guard.get("encoding") != "radix3-5-trits-per-byte-hex"
+                or guard.get("symbols_per_channel") != expected_symbols):
+            raise Bds1Error(f"BDS1 {name} descriptor is invalid")
+        for channel in ("left", "right"):
+            encoded = guard.get(channel)
+            if (not isinstance(encoded, str) or len(encoded) != expected_hex_length
+                    or re.fullmatch(r"[0-9a-fA-F]+", encoded) is None):
+                raise Bds1Error(f"BDS1 {name} {channel} channel has invalid packed hex data")
+            packed = bytes.fromhex(encoded)
+            if len(packed) != (expected_symbols + 4) // 5 or any(byte > 242 for byte in packed):
+                raise Bds1Error(f"BDS1 {name} contains an invalid Radix-3 byte")
+            if padding_count:
+                final_byte = packed[-1]
+                for digit_index in range(5 - padding_count, 5):
+                    power = 3 ** (4 - digit_index)
+                    if (final_byte // power) % 3 != 1:
+                        raise Bds1Error(f"BDS1 {name} has non-neutral Radix-3 padding")
+
+
 def parse_bds1(data: bytes | bytearray | memoryview) -> ParsedBds1:
     raw = memoryview(data)
     if len(raw) < HEADER_SIZE:
@@ -98,6 +137,7 @@ def parse_bds1(data: bytes | bytearray | memoryview) -> ParsedBds1:
         raise Bds1Error("BDS1 metadata profile mismatch")
     if "osr" in metadata and metadata["osr"] != osr:
         raise Bds1Error("BDS1 metadata OSR mismatch")
+    _validate_boundary_guards(metadata)
     payload = bytes(raw[HEADER_SIZE + metadata_size:])
     if zlib.crc32(payload) & 0xFFFFFFFF != crc:
         raise Bds1Error("BDS1 payload CRC32 mismatch")
