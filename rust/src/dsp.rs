@@ -387,6 +387,8 @@ pub struct StereoEncoder {
     delay_remaining: usize,
     pre_roll_left: Vec<i8>,
     pre_roll_right: Vec<i8>,
+    post_roll_left: Vec<i8>,
+    post_roll_right: Vec<i8>,
     flushed: bool,
 }
 impl StereoEncoder {
@@ -406,6 +408,8 @@ impl StereoEncoder {
             input_frames_processed: 0, delay_symbols, delay_remaining: delay_symbols,
             pre_roll_left: Vec::with_capacity(delay_symbols),
             pre_roll_right: Vec::with_capacity(delay_symbols),
+            post_roll_left: Vec::with_capacity(delay_symbols),
+            post_roll_right: Vec::with_capacity(delay_symbols),
             flushed: false,
         })
     }
@@ -416,6 +420,8 @@ impl StereoEncoder {
         self.delay_remaining = self.delay_symbols;
         self.pre_roll_left.clear();
         self.pre_roll_right.clear();
+        self.post_roll_left.clear();
+        self.post_roll_right.clear();
         self.flushed = false;
     }
     pub fn profile(&self) -> Profile { self.profile }
@@ -427,6 +433,9 @@ impl StereoEncoder {
     pub fn interpolation_delay_output_symbols(&self) -> usize { self.delay_symbols }
     pub fn pre_roll_symbols(&self) -> (&[i8], &[i8]) {
         (&self.pre_roll_left, &self.pre_roll_right)
+    }
+    pub fn post_roll_symbols(&self) -> (&[i8], &[i8]) {
+        (&self.post_roll_left, &self.post_roll_right)
     }
 
     /// Causal interpolation FIR group delay, expressed in source PCM frames.
@@ -494,7 +503,7 @@ impl StereoEncoder {
     /// The resulting symbol count is exactly input_frames × OSR × 2.
     pub fn flush(&mut self) -> Result<Vec<i8>, DspError> {
         if self.flushed { return Ok(Vec::new()); }
-        let drain_frames = self.delay_symbols / self.osr;
+        let drain_frames = self.left_encoder.history_len();
         let zeros = vec![0.0; drain_frames];
         let left_all = self.left_encoder.process(&zeros)?;
         let right_all = self.right_encoder.process(&zeros)?;
@@ -511,9 +520,12 @@ impl StereoEncoder {
         }
         self.pre_roll_left.extend_from_slice(&left_all[..tail_start]);
         self.pre_roll_right.extend_from_slice(&right_all[..tail_start]);
-        if tail_end != self.delay_symbols || tail_end > drain_symbols {
+        if tail_end != self.delay_symbols
+            || tail_end.checked_add(self.delay_symbols).is_none_or(|end| end > drain_symbols) {
             return Err(DspError::OutputFrameMismatch);
         }
+        self.post_roll_left.extend_from_slice(&left_all[tail_end..tail_end + self.delay_symbols]);
+        self.post_roll_right.extend_from_slice(&right_all[tail_end..tail_end + self.delay_symbols]);
         let tail_frames = tail_symbols / self.osr;
         let mut interleaved = Vec::with_capacity(tail_symbols.checked_mul(2).ok_or(DspError::StateOverflow)?);
         for frame in 0..tail_frames {
@@ -940,7 +952,11 @@ mod tests {
             let (pre_left, pre_right) = encoder.pre_roll_symbols();
             assert_eq!(pre_left.len(), encoder.interpolation_delay_output_symbols());
             assert_eq!(pre_right.len(), encoder.interpolation_delay_output_symbols());
-            assert!(pre_left.iter().chain(pre_right).all(|symbol| (-1..=1).contains(symbol)));
+            let (post_left, post_right) = encoder.post_roll_symbols();
+            assert_eq!(post_left.len(), encoder.interpolation_delay_output_symbols());
+            assert_eq!(post_right.len(), encoder.interpolation_delay_output_symbols());
+            assert!(pre_left.iter().chain(pre_right).chain(post_left).chain(post_right)
+                .all(|symbol| (-1..=1).contains(symbol)));
         }
     }
 
