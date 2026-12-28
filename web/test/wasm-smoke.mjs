@@ -113,11 +113,11 @@ if (dsdStats.processed_bits !== 65 || dsdStats.expected_bits !== 65
   throw new Error("WASM DSD frame/bit statistics mismatch");
 }
 const dsdFinalParts = dsd.finalize();
-const dsdMetadataSize = new DataView(dsdFinalParts.buffer, dsdFinalParts.byteOffset, 44).getUint32(40, true);
+const dsdFinalMetadataSize = new DataView(dsdFinalParts.buffer, dsdFinalParts.byteOffset, 44).getUint32(40, true);
 dsdParts[0].set(dsdFinalParts.subarray(0, 44), 0);
-dsdParts[0].set(dsdFinalParts.subarray(44, 44 + dsdMetadataSize), 44);
-if (dsdFinalParts.byteLength > 44 + dsdMetadataSize) {
-  dsdParts.push(dsdFinalParts.subarray(44 + dsdMetadataSize));
+dsdParts[0].set(dsdFinalParts.subarray(44, 44 + dsdFinalMetadataSize), 44);
+if (dsdFinalParts.byteLength > 44 + dsdFinalMetadataSize) {
+  dsdParts.push(dsdFinalParts.subarray(44 + dsdFinalMetadataSize));
 }
 const dsdLength = dsdParts.reduce((sum, part) => sum + part.byteLength, 0);
 const dsdBytes = new Uint8Array(dsdLength);
