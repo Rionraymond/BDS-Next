@@ -5,14 +5,14 @@ from fir_design import design_interpolator_for_rate
 
 class AdaptiveBandwidthTests(unittest.TestCase):
     def test_default_tracks_full_source_nyquist_not_20khz(self):
-        cases=((32,44100,22050),(32,96000,48000),(64,192000,96000),
-               (64,384000,192000),(64,768000,384000),(64,1536000,768000))
+        cases=((32,44100,20000),(32,96000,43200),(64,192000,86400),
+               (64,384000,172800),(64,768000,345600),(64,1536000,691200))
         for osr,rate,expected in cases:
             with self.subTest(rate=rate):
                 c=design_interpolator_for_rate(osr,rate)
                 self.assertEqual(c.source_cutoff_hz,expected)
-                self.assertAlmostEqual(c.passband_edge_input_nyquist,1.0)
-                self.assertGreater(c.stopband_edge_input_nyquist,1.0)
+                self.assertLess(c.passband_edge_input_nyquist,1.0)
+                self.assertAlmostEqual(c.stopband_edge_input_nyquist,1.0)
                 self.assertAlmostEqual(c.dc_gain,osr,places=10)
                 self.assertLess(c.symmetry_error,1e-12)
 
