@@ -126,7 +126,7 @@ impl<W:Write+Seek>BdsWriter<W>{
     }
     pub fn write_payload(&mut self,bytes:&[u8])->Result<(),Error>{
         let symbols=self.config.frame_count.checked_mul(self.config.channels as u64).and_then(|v|v.checked_mul(self.config.profile.osr() as u64)).ok_or(Error::Overflow("BDS1 writer symbol count"))?;
-        let expected=(symbols+4)/5;
+        let expected=symbols.div_ceil(5);
         let next=self.payload_written.checked_add(bytes.len() as u64).ok_or(Error::Overflow("BDS1 payload bytes"))?;
         if next>expected{return Err(Error::Invalid("BDS1 writer payload exceeds declared geometry"));}
         if bytes.iter().any(|&b|b>242){return Err(Error::Invalid("BDS1 writer Radix-3 byte range"));}
@@ -137,7 +137,7 @@ impl<W:Write+Seek>BdsWriter<W>{
     }
     pub fn finalize(mut self)->Result<W,Error>{
         let symbols=self.config.frame_count*self.config.channels as u64*self.config.profile.osr() as u64;
-        let expected=(symbols+4)/5;
+        let expected=symbols.div_ceil(5);
         if self.payload_written!=expected{return Err(Error::Invalid("BDS1 writer payload length incomplete"));}
         let rem=(symbols%5)as usize;
         if rem!=0{let mut v=self.last_byte.ok_or(Error::Invalid("BDS1 missing final payload byte"))? as u16;let mut digits=[0u8;5];for i in(0..5).rev(){digits[i]=(v%3)as u8;v/=3;}if digits[rem..].iter().any(|&d|d!=1){return Err(Error::Invalid("BDS1 non-neutral final padding"));}}
