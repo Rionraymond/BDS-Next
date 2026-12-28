@@ -321,6 +321,54 @@ mod tests {
     use std::io::Cursor;
 
     #[test]
+    fn streaming_writer_prefix_and_final_header_produce_valid_bds1() {
+        let metadata = serde_json::json!({
+            "codec": "BDS", "profile": "BDS4", "osr": 32,
+            "source": {"kind": "stream-writer-test"}
+        });
+        let config = WriterConfig {
+            sample_rate: 44_100, bit_depth: 16, channels: 2,
+            profile: Profile::Bds4, frame_count: 1,
+        };
+        let mut writer = BdsStreamWriter::new(config, &metadata).unwrap();
+        let mut file = writer.prefix();
+        assert_eq!(&file[..HEADER_SIZE], &[0u8; HEADER_SIZE]);
+        assert_eq!(writer.expected_payload_size(), 13);
+        let payload = [121u8; 13];
+        writer.write_payload(&payload[..7]).unwrap();
+        writer.write_payload(&payload[7..]).unwrap();
+        assert_eq!(writer.payload_written(), 13);
+        let header = writer.finalize().unwrap();
+        file[..HEADER_SIZE].copy_from_slice(&header);
+        file.extend_from_slice(&payload);
+        let parsed = parse_bds(&file).unwrap();
+        assert_eq!(parsed.header.frame_count, 1);
+        assert_eq!(parsed.payload, payload);
+    }
+
+    #[test]
+    fn streaming_writer_rejects_invalid_bytes_overflow_and_non_neutral_padding() {
+        let metadata = serde_json::json!({"codec":"BDS","profile":"BDS4","osr":32});
+        let config = WriterConfig {
+            sample_rate: 44_100, bit_depth: 16, channels: 2,
+            profile: Profile::Bds4, frame_count: 1,
+        };
+        let mut writer = BdsStreamWriter::new(config.clone(), &metadata).unwrap();
+        assert_eq!(writer.write_payload(&[243]), Err(Error::Invalid("BDS1 writer Radix-3 byte range")));
+        assert_eq!(writer.payload_written(), 0);
+        assert_eq!(writer.write_payload(&[121u8; 14]), Err(Error::Invalid("BDS1 writer payload exceeds declared geometry")));
+        assert_eq!(writer.payload_written(), 0);
+
+        let mut bad_padding = BdsStreamWriter::new(config, &metadata).unwrap();
+        bad_padding.write_payload(&[121u8; 12]).unwrap();
+        bad_padding.write_payload(&[120]).unwrap();
+        assert_eq!(
+            bad_padding.finalize(),
+            Err(Error::Invalid("BDS1 non-neutral final padding")),
+        );
+    }
+
+    #[test]
     fn crc_vector() {
         assert_eq!(crc32(b"123456789"), 0xcbf43926);
     }
