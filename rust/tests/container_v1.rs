@@ -3,7 +3,7 @@ use serde_json::json;
 use std::io::Cursor;
 
 fn fixture(osr:u16)->Vec<u8>{
- let meta=br#"{"codec":"BDS","codec_version":"5.3-refinement","osr":32,"packing":"5 ternary symbols per byte, big-endian radix-3 digits","symbol_order":"frame-channel-phase","padding_symbol":0}"#;
+ let meta: &[u8]=if osr==32{br#"{"codec":"BDS","codec_version":"5.3-refinement","osr":32,"packing":"5 ternary symbols per byte, big-endian radix-3 digits","symbol_order":"frame-channel-phase","padding_symbol":0}"#}else{br#"{"codec":"BDS","codec_version":"BDS-Next","osr":64,"profile":"BDS8","packing":"5 ternary symbols per byte, big-endian radix-3 digits","symbol_order":"frame-channel-phase","padding_symbol":0}"#};
  let payload=vec![121u8;if osr==32{13}else{26}];let mut out=vec![0u8;44+meta.len()+payload.len()];
  out[0..4].copy_from_slice(b"BDS1");out[4..6].copy_from_slice(&1u16.to_le_bytes());out[6..8].copy_from_slice(&44u16.to_le_bytes());out[8..12].copy_from_slice(&48_000u32.to_le_bytes());out[12]=16;out[13]=2;out[14..16].copy_from_slice(&osr.to_le_bytes());out[20..28].copy_from_slice(&1u64.to_le_bytes());out[28..36].copy_from_slice(&(payload.len()as u64).to_le_bytes());out[36..40].copy_from_slice(&crc32(&payload).to_le_bytes());out[40..44].copy_from_slice(&(meta.len()as u32).to_le_bytes());out[44..44+meta.len()].copy_from_slice(meta);out[44+meta.len()..].copy_from_slice(&payload);out
 }
