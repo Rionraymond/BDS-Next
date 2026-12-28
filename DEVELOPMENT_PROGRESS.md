@@ -354,3 +354,10 @@ After each completed roadmap step, update this file with date, commit, implement
 - Candidate coefficients are derived from conjugate homogeneous poles (r e^{\\pm j\\theta}): (a=2r\\cos(\\theta)), (b=-r^2), with radii 0.85/0.92 and angles 0.08/0.16 radians. The derivation characterizes the linear homogeneous recurrence only; it does not prove nonlinear quantizer-loop stability.
 - The 120-case matrix covers 0.0003/0.001/0.003/0.01 FS at 10%/30%/45% of source Nyquist, using coherent 8,192-symbol records. It reports in-band/upper-band raw-symbol residual, symbol-mean error, state peaks, and overload/clipping.
 - Existing baseline coefficients remain unchanged; no candidate is automatically promoted. The new CI step is an exploratory screening gate only. Reconstructed-PCM validation, broader stress, independent analysis, and listening remain mandatory.
+
+
+### Low-level sweep result review and metric hardening
+- Full CI run #166 completed successfully: Rust formatting/tests/Clippy, all existing DSP measurement stages, the 120-case low-level pole sweep, and Python reference benchmark all passed.
+- Review of raw results found that some exploratory pole candidates produce no measurable fundamental output at low levels. The prior dB helper could encode a zero fundamental as negative infinity, which risks misranking a silent candidate as excellent.
+- Hardened the report to expose `tracking_valid`, nonzero-symbol fraction, and fundamental gain; no-tone cases are counted separately and excluded from residual ranking. Relative residual fields become JSON `null` when no fundamental is measurable.
+- Added regression coverage for this failure mode. No candidate coefficients or production DSP behavior were changed.

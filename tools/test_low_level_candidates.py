@@ -32,6 +32,19 @@ class LowLevelCandidateTests(unittest.TestCase):
             self.assertEqual(first["overload_count"], 0)
             self.assertEqual(first["clipped_input_count"], 0)
 
+
+    def test_zero_output_is_classified_as_tracking_failure(self):
+        # These stable-pole exploratory candidates can settle at an all-zero
+        # ternary stream for low-level periodic inputs. Such a result must never
+        # be ranked as an excellent (-infinity dB) residual.
+        candidate = build_candidates(BDS4_CANDIDATE)[1]
+        result = run_case(candidate.config, 8192, 0.30, 0.001)
+        self.assertFalse(result["tracking_valid"])
+        self.assertEqual(result["nonzero_symbol_fraction"], 0.0)
+        self.assertIsNone(result["fundamental_gain_db"])
+        self.assertIsNone(result["inband_residual_db_rel_fundamental"])
+        self.assertIsNone(result["upperband_residual_db_rel_fundamental"])
+
     def test_invalid_measurement_inputs_are_rejected(self):
         with self.assertRaises(ValueError):
             run_case(BDS4_CANDIDATE, 4096, 0.3, 0.001)

@@ -24,3 +24,10 @@ The report includes in-band and upper-band residual RMS relative to the measured
 - No dither is added; deterministic comparisons remain reproducible.
 
 The CI run validates that the sweep and its regression tests execute. It does not certify audio fidelity or production readiness.
+
+
+## Full CI sweep findings and metric correction
+
+The complete workflow run #166 executed all 120 low-level cases and all pre-existing validation stages successfully. Reviewing the emitted matrix exposed a measurement-classification issue: several exploratory stable-pole cases produced no fundamental output (an all-zero or effectively inactive ternary stream). The earlier residual helper represented a zero fundamental as negative infinity dB, which could misleadingly look like an ideal residual.
+
+The sweep now explicitly reports `tracking_valid`, nonzero-symbol fraction, and fundamental gain. Cases without a measurable fundamental are counted as `no_tone_tracking_case_count` and excluded from residual ranking; their relative residual fields are `null`, not negative infinity. This is a diagnostic correction, not a DSP improvement. The experimental pole candidates remain unapproved, and the existing baseline remains unchanged.

@@ -62,10 +62,19 @@ def run_case(config: ModulatorConfig, record_symbols: int,
     upper_power = sum(spectrum.psd_fs2_per_hz[k] * bin_width for k in upper_bins)
     low_rms = math.sqrt(max(0.0, low_power))
     upper_rms = math.sqrt(max(0.0, upper_power))
-    def db(value: float) -> float:
-        return 20.0 * math.log10(value / fundamental_rms) if value > 0 and fundamental_rms > 0 else -math.inf
+    def db(value: float) -> float | None:
+        return (20.0 * math.log10(value / fundamental_rms)
+                if value > 0 and fundamental_rms > 0 else None)
+    nonzero_symbols = sum(symbol != 0 for symbol in result.symbols)
+    tracking_valid = fundamental_peak > 1e-12
     return {
         "candidate": config.name,
+        "tracking_valid": tracking_valid,
+        "nonzero_symbol_fraction": nonzero_symbols / len(result.symbols),
+        "fundamental_gain_db": (
+            20.0 * math.log10(fundamental_peak / amplitude)
+            if tracking_valid else None
+        ),
         "tone_fraction": tone_fraction,
         "tone_bin": tone_bin,
         "input_peak": amplitude,
@@ -90,16 +99,21 @@ def run_matrix(record_symbols: int = DEFAULT_RECORD) -> dict:
             cases = [run_case(candidate.config, record_symbols, fraction, level)
                      for fraction in TONE_FRACTIONS for level in AMPLITUDES]
             all_cases.extend(cases)
-            values = [case["inband_residual_db_rel_fundamental"] for case in cases]
+            valid_cases = [case for case in cases if case["tracking_valid"]]
+            values = [case["inband_residual_db_rel_fundamental"]
+                      for case in valid_cases]
             summaries.append({
                 "profile": "BDS4" if base.osr == 32 else "BDS8",
                 "candidate": candidate.config.name,
                 "radius": candidate.radius,
                 "angle_rad": candidate.angle_rad,
                 "case_count": len(cases),
-                "median_inband_residual_db": sorted(values)[len(values) // 2],
-                "worst_inband_residual_db": max(values),
-                "best_inband_residual_db": min(values),
+                "tracking_valid_case_count": len(valid_cases),
+                "no_tone_tracking_case_count": len(cases) - len(valid_cases),
+                "median_inband_residual_db": (
+                    sorted(values)[len(values) // 2] if values else None),
+                "worst_inband_residual_db": max(values) if values else None,
+                "best_inband_residual_db": min(values) if values else None,
                 "max_state_1": max(case["peak_state_1"] for case in cases),
                 "max_state_2": max(case["peak_state_2"] for case in cases),
                 "overload_count": sum(case["overload_count"] for case in cases),
