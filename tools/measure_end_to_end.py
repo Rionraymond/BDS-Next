@@ -7,7 +7,9 @@ import argparse
 import json
 import math
 from end_to_end_reference import StereoEndToEndReference
-from spectral_analysis import (analyze_spectrum, measure_coherent_tone,\n                               measure_coherent_band_residual)
+from spectral_analysis import (
+    analyze_spectrum, measure_coherent_tone, measure_coherent_band_residual
+)
 
 def run_case(profile: str, rate: int, bin_number: int,
              amplitude: float, analysis_frames: int, warmup_frames: int) -> dict:
