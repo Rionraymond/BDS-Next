@@ -457,6 +457,8 @@ mod tests {
         let d = design_interpolator_for_rate(32, 44_100, None, None, 80.0).unwrap();
         assert!((d.source_cutoff_hz - 20_000.0).abs() < 1e-9);
         assert_eq!(d.taps.len(), 3455);
+        assert!((d.taps[0] - (-1.5638875335997152e-5)).abs() < 1e-14);
+        assert!((d.taps[1727] - 0.9535120205919677).abs() < 1e-12);
         assert!((d.taps.iter().sum::<f64>() - 32.0).abs() < 1e-10);
         assert!(d.taps.iter().zip(d.taps.iter().rev()).all(|(a,b)| (a-b).abs() < 1e-14));
     }
@@ -522,6 +524,29 @@ mod tests {
         assert_eq!(tail_a, tail_b);
         assert!(chunked.flush().unwrap().samples.is_empty());
         assert!(matches!(chunked.process(&[0]), Err(DspError::ProcessAfterFlush)));
+    }
+
+    #[test]
+    fn reconstruction_matches_direct_causal_fir_and_decimation() {
+        let design = design_interpolator_for_rate(32, 44_100, None, None, 80.0).unwrap();
+        let mut recon = TernaryReconstructor::new(&design).unwrap();
+        let symbols: Vec<i8> = (0..32*6).map(|i| match i % 4 { 0 => 1, 1 => -1, _ => 0 }).collect();
+        let actual = recon.process(&symbols).unwrap().samples;
+        let phase = recon.decimation_phase;
+        let taps: Vec<f64> = design.taps.iter().map(|v| *v / 32.0).collect();
+        let mut expected = Vec::new();
+        for frame in 0..6 {
+            let index = frame * 32 + phase;
+            let mut sum = 0.0;
+            for k in 0..=index.min(taps.len() - 1) {
+                sum += taps[k] * symbols[index - k] as f64;
+            }
+            expected.push(sum);
+        }
+        assert_eq!(actual.len(), expected.len());
+        for (a, e) in actual.iter().zip(expected.iter()) {
+            assert!((a - e).abs() < 1e-12);
+        }
     }
 
     #[test]

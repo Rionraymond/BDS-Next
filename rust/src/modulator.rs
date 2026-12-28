@@ -298,6 +298,15 @@ mod tests {
     }
 
     #[test]
+    fn second_order_modulator_matches_python_reference_golden_symbols() {
+        let input = [0.1; 20];
+        let expected = [0, 0, 1, -1, 1, -1, 1, 0, -1, 1,
+                        1, -1, 0, 1, -1, 1, -1, 1, 0, 0];
+        let mut modulator = TernaryModulator::new(BDS4_EF2_REFERENCE).unwrap();
+        assert_eq!(modulator.process(&input).unwrap(), expected);
+    }
+
+    #[test]
     fn reset_restarts_deterministic_state() {
         let input = [0.01, -0.02, 0.03, -0.04];
         let mut modulator = TernaryModulator::new(BDS4_EF2_REFERENCE).unwrap();
