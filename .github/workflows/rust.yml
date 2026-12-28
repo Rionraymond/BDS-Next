@@ -119,11 +119,10 @@ jobs:
           cd ../web
           cp README.md dist/README.txt
           printf "BDS-Next Studio\nCommit: %s\nRun: %s\n" "$GITHUB_SHA" "$GITHUB_RUN_ID" > dist/BUILD_INFO.txt
-          zip -qr "../BDS-Next-Studio-web-${GITHUB_SHA}.zip" dist
       - name: Upload ready-to-host browser package
         uses: actions/upload-artifact@v4
         with:
           name: BDS-Next-Studio-web-${{ github.sha }}
-          path: BDS-Next-Studio-web-${{ github.sha }}.zip
+          path: web/dist/
           if-no-files-found: error
           retention-days: 30
