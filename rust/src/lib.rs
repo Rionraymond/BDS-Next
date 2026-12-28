@@ -5,6 +5,7 @@
 
 pub mod modulator;
 pub mod dsp;
+pub mod encoder;
 
 use serde_json::Value;
 use std::convert::TryFrom;
