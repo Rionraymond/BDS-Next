@@ -91,8 +91,11 @@ impl Header {
             }
         } else {
             if source_bit_depth == 0 { return Err(Error::Invalid("PCM source bit depth")); }
-            let expected = if encoded_pcm_rate < 192_000 { Profile::Bds4 } else { Profile::Bds8 };
-            if profile != expected { return Err(Error::Invalid("PCM profile/sample-rate selection")); }
+            if profile == Profile::Bds4 && !(44_100..=96_000).contains(&encoded_pcm_rate) {
+                return Err(Error::Invalid("BDS4 PCM sample rate must be 44.1–96 kHz"));
+            }
+            // BDS8 is valid at every non-zero PCM rate; this intentionally
+            // overlaps BDS4 in the 44.1–96 kHz range.
         }
         let mut crc_header = [0u8; HEADER_SIZE];
         crc_header.copy_from_slice(h);
