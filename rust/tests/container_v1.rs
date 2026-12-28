@@ -179,7 +179,8 @@ fn streaming_reader_rejects_truncated_payload() {
 
     let mut bytes = minimal_valid_bdsn();
     bytes.pop();
-    put_u64(&mut bytes, 84, bytes.len() as u64);
+    let actual_size = bytes.len() as u64;
+    put_u64(&mut bytes, 84, actual_size);
     let mut header = bytes[..160].to_vec();
     header[104..108].fill(0);
     put_u32(&mut bytes, 104, crc32(&header));
