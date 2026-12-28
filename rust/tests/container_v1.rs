@@ -99,3 +99,56 @@ fn rejects_corrupted_payload_crc() {
     bytes[payload_offset] ^= 1;
     assert!(parse_container(&bytes).is_err());
 }
+
+
+use bdsn_core::{BdsnWriter, MetadataInput, Profile, SourceKind, WriterConfig};
+use std::io::Cursor;
+
+fn writer_config(include_index: bool) -> WriterConfig {
+    WriterConfig {
+        profile: Profile::Bds4, source_kind: SourceKind::Pcm, pcm_encoding: 1,
+        channel_count: 2, source_bit_depth: 16, encoded_bit_depth: 16,
+        source_rate: 48_000, encoded_pcm_rate: 48_000, total_frames: 1,
+        channel_mask: 3, stream_id: [0; 16], include_index,
+    }
+}
+
+fn writer_metadata() -> Vec<MetadataInput> {
+    vec![
+        MetadataInput { id: 15, flags: 0, value_type: 1, value: b"WAV".to_vec() },
+        MetadataInput { id: 13, flags: 0, value_type: 5, value: b"{}".to_vec() },
+    ]
+}
+
+#[test]
+fn writer_round_trips_without_index() {
+    let payload = vec![121u8; 13];
+    let mut writer = BdsnWriter::new(Cursor::new(Vec::new()), writer_config(false), &writer_metadata()).unwrap();
+    writer.write_chunk(1, &payload).unwrap();
+    let output = writer.finalize().unwrap().into_inner();
+    let parsed = parse_container(&output).unwrap();
+    assert_eq!(parsed.header.total_frames, 1);
+    assert_eq!(parsed.chunks[0].payload, payload);
+    assert!(parsed.seek_index.is_none());
+}
+
+#[test]
+fn writer_round_trips_with_seek_index() {
+    let payload = vec![121u8; 13];
+    let mut writer = BdsnWriter::new(Cursor::new(Vec::new()), writer_config(true), &writer_metadata()).unwrap();
+    writer.write_chunk(1, &payload).unwrap();
+    let output = writer.finalize().unwrap().into_inner();
+    let parsed = parse_container(&output).unwrap();
+    let index = parsed.seek_index.unwrap();
+    assert_eq!(index.entries.len(), 1);
+    assert_eq!(index.entries[0].first_frame, 0);
+    assert_eq!(index.entries[0].frame_count, 1);
+    assert_eq!(index.entries[0].absolute_chunk_offset, parsed.chunks[0].file_offset);
+}
+
+#[test]
+fn writer_rejects_non_neutral_padding_and_wrong_frame_total() {
+    let mut writer = BdsnWriter::new(Cursor::new(Vec::new()), writer_config(false), &writer_metadata()).unwrap();
+    assert!(writer.write_chunk(1, &vec![120u8; 13]).is_err());
+    assert!(writer.finalize().is_err());
+}
