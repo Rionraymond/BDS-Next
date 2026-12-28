@@ -642,6 +642,43 @@ pub struct StereoDsdPcmFile {
 
 /// Streaming DSF container reader connected to the independent stereo
 /// 10/147 converter. Returned PCM is causal and still includes filter latency.
+/// Build the DSF source and 10/147 conversion metadata shared by file and
+/// browser block-streaming encoders.
+pub fn dsd_conversion_metadata(
+    native_rate_hz: u32, sample_count_per_channel: u64,
+) -> Result<serde_json::Value, DsdError> {
+    let mapping = dsd_rate_mapping(native_rate_hz)?;
+    let filter = DsdFir::design(
+        native_rate_hz, mapping.pcm_rate_hz as f64 * 0.40,
+        mapping.pcm_rate_hz as f64 * 0.50, 80.0,
+    )?;
+    let delay = filter.group_delay_intermediate_samples / DSD_RATIO_DOWN as f64;
+    let output_frames = sample_count_per_channel.checked_mul(DSD_RATIO_UP)
+        .ok_or(DsdError::CounterOverflow)?.div_ceil(DSD_RATIO_DOWN);
+    Ok(json!({
+        "source": {
+            "container": "DSF",
+            "sample_rate_hz": native_rate_hz,
+            "sample_count_per_channel": sample_count_per_channel,
+            "channels": 2,
+            "bit_depth": 1
+        },
+        "conversion": {
+            "method": "rational_polyphase_10_over_147",
+            "ratio_up": DSD_RATIO_UP,
+            "ratio_down": DSD_RATIO_DOWN,
+            "target_pcm_rate_hz": mapping.pcm_rate_hz,
+            "passband_edge_hz": filter.passband_edge_hz,
+            "stopband_edge_hz": filter.stopband_edge_hz,
+            "attenuation_target_db": filter.attenuation_target_db,
+            "group_delay_intermediate_samples": filter.group_delay_intermediate_samples,
+            "group_delay_output_frames": delay,
+            "group_delay_compensated": true,
+            "output_frames": output_frames
+        }
+    }))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DsfPcmMode { Unset, Raw, Aligned }
 
@@ -732,32 +769,7 @@ impl<R: Read> DsfToPcm<R> {
     }
 
     pub fn conversion_metadata(&self) -> Result<serde_json::Value, DsdError> {
-        let info = self.reader.info;
-        let mapping = dsd_rate_mapping(info.sample_rate_hz)?;
-        let filter = &self.converter.left.filter;
-        let delay = self.converter.left.group_delay_output_frames();
-        Ok(json!({
-            "source": {
-                "container": "DSF",
-                "sample_rate_hz": info.sample_rate_hz,
-                "sample_count_per_channel": info.sample_count_per_channel,
-                "channels": 2,
-                "bit_depth": 1
-            },
-            "conversion": {
-                "method": "rational_polyphase_10_over_147",
-                "ratio_up": DSD_RATIO_UP,
-                "ratio_down": DSD_RATIO_DOWN,
-                "target_pcm_rate_hz": mapping.pcm_rate_hz,
-                "passband_edge_hz": filter.passband_edge_hz,
-                "stopband_edge_hz": filter.stopband_edge_hz,
-                "attenuation_target_db": filter.attenuation_target_db,
-                "group_delay_intermediate_samples": filter.group_delay_intermediate_samples,
-                "group_delay_output_frames": delay,
-                "group_delay_compensated": true,
-                "output_frames": info.nominal_pcm_frames
-            }
-        }))
+        dsd_conversion_metadata(self.reader.info.sample_rate_hz, self.reader.info.sample_count_per_channel)
     }
 
     /// Convenience whole-file conversion built on the bounded aligned block API.

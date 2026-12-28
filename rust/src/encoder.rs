@@ -5,7 +5,10 @@
 //! certification.
 
 use crate::dsp::{DspError, StereoEncoder};
-use crate::dsd::{dsd_rate_mapping, DsdError, DsfToPcm};
+use crate::dsd::{
+    dsd_conversion_metadata, dsd_rate_mapping, DsdError, DsfToPcm,
+    FractionalDelayStream, StereoDsdToPcm,
+};
 use crate::modulator::{ModulatorStats, TernaryPacker};
 use crate::{BdsWriter, Error as ContainerError, Profile, WriterConfig};
 use serde_json::Value;
@@ -312,6 +315,134 @@ impl<R: Read> DsfBdsStreamEncoder<R> {
     }
 }
 
+
+/// Browser-facing DSD block encoder. DSF container parsing/deinterleaving stays
+/// in the worker; this stateful core accepts one left/right channel block pair
+/// at a time and never buffers the complete source or converted PCM file.
+pub struct DsdBdsBlockEncoder {
+    converter: StereoDsdToPcm,
+    left_aligner: FractionalDelayStream,
+    right_aligner: FractionalDelayStream,
+    bds: BdsStreamEncoder,
+    expected_bits: u64,
+    processed_bits: u64,
+    expected_pcm_frames: u64,
+    aligned_pcm_frames: u64,
+    dsd_flushed: bool,
+}
+impl DsdBdsBlockEncoder {
+    pub fn new(
+        native_rate_hz: u32,
+        sample_count_per_channel: u64,
+        bit_depth: u8,
+        mut metadata: Value,
+    ) -> Result<Self, EncoderError> {
+        if sample_count_per_channel == 0 || !metadata.is_object() {
+            return Err(EncoderError::InvalidMetadata);
+        }
+        let mapping = dsd_rate_mapping(native_rate_hz)?;
+        let expected_pcm_frames = sample_count_per_channel.checked_mul(10)
+            .ok_or(EncoderError::TooManyFrames)?.div_ceil(147);
+        let converter = StereoDsdToPcm::default_for_rate(native_rate_hz)?;
+        let delay = converter.left.group_delay_output_frames();
+        let left_aligner = FractionalDelayStream::new(delay, expected_pcm_frames)?;
+        let right_aligner = FractionalDelayStream::new(delay, expected_pcm_frames)?;
+        let dsd_metadata = dsd_conversion_metadata(native_rate_hz, sample_count_per_channel)?;
+        let object = metadata.as_object_mut().ok_or(EncoderError::InvalidMetadata)?;
+        for key in ["source", "conversion"] {
+            let value = dsd_metadata.get(key).cloned().ok_or(EncoderError::InvalidMetadata)?;
+            if let Some(existing) = object.get(key) {
+                if existing != &value { return Err(EncoderError::InvalidMetadata); }
+            } else {
+                object.insert(key.to_owned(), value);
+            }
+        }
+        let bds = BdsStreamEncoder::new(
+            Profile::Bds8, mapping.pcm_rate_hz, bit_depth,
+            expected_pcm_frames, metadata,
+        )?;
+        Ok(Self {
+            converter, left_aligner, right_aligner, bds,
+            expected_bits: sample_count_per_channel, processed_bits: 0,
+            expected_pcm_frames, aligned_pcm_frames: 0, dsd_flushed: false,
+        })
+    }
+
+    pub fn prefix(&self) -> Vec<u8> { self.bds.prefix() }
+    pub fn processed_bits(&self) -> u64 { self.processed_bits }
+    pub fn expected_bits(&self) -> u64 { self.expected_bits }
+    pub fn processed_pcm_frames(&self) -> u64 { self.bds.processed_frames() }
+    pub fn declared_pcm_frames(&self) -> u64 { self.expected_pcm_frames }
+    pub fn left_stats(&self) -> &ModulatorStats { self.bds.left_stats() }
+    pub fn right_stats(&self) -> &ModulatorStats { self.bds.right_stats() }
+
+    /// Process a DSF left/right byte block. valid_bits excludes DSF padding in
+    /// the final channel block; bit order is least-significant bit first.
+    pub fn process_dsf_block(
+        &mut self, left_bytes: &[u8], right_bytes: &[u8], valid_bits: u32,
+    ) -> Result<Vec<u8>, EncoderError> {
+        if self.dsd_flushed { return Err(EncoderError::Dsd(DsdError::ProcessAfterFlush)); }
+        if left_bytes.len() != right_bytes.len() || valid_bits == 0
+            || valid_bits as usize > left_bytes.len().checked_mul(8).ok_or(EncoderError::TooManyFrames)? {
+            return Err(EncoderError::Dsd(DsdError::InvalidBits));
+        }
+        let next_bits = self.processed_bits.checked_add(valid_bits as u64)
+            .ok_or(EncoderError::TooManyFrames)?;
+        if next_bits > self.expected_bits { return Err(EncoderError::Dsd(DsdError::InvalidBits)); }
+        let mut left_bits = Vec::with_capacity(valid_bits as usize);
+        let mut right_bits = Vec::with_capacity(valid_bits as usize);
+        for bit in 0..valid_bits as usize {
+            let byte = bit / 8;
+            let shift = bit % 8;
+            left_bits.push(if (left_bytes[byte] >> shift) & 1 == 1 { 1 } else { -1 });
+            right_bits.push(if (right_bytes[byte] >> shift) & 1 == 1 { 1 } else { -1 });
+        }
+        let causal = self.converter.process_bits(&left_bits, &right_bits)?;
+        let left = self.left_aligner.process(&causal.left)?;
+        let right = self.right_aligner.process(&causal.right)?;
+        if left.len() != right.len() { return Err(EncoderError::Dsd(DsdError::CounterOverflow)); }
+        self.aligned_pcm_frames = self.aligned_pcm_frames.checked_add(left.len() as u64)
+            .ok_or(EncoderError::TooManyFrames)?;
+        if self.aligned_pcm_frames > self.expected_pcm_frames {
+            return Err(EncoderError::Dsd(DsdError::CounterOverflow));
+        }
+        let bytes = self.bds.process(&left, &right)?;
+        self.processed_bits = next_bits;
+        Ok(bytes)
+    }
+
+    pub fn flush_dsd(&mut self) -> Result<Vec<u8>, EncoderError> {
+        if self.dsd_flushed { return Ok(Vec::new()); }
+        if self.processed_bits != self.expected_bits {
+            return Err(EncoderError::Dsd(DsdError::InputNotExhausted));
+        }
+        let causal_tail = self.converter.flush()?;
+        let mut left = self.left_aligner.process(&causal_tail.left)?;
+        let mut right = self.right_aligner.process(&causal_tail.right)?;
+        left.extend(self.left_aligner.finish()?);
+        right.extend(self.right_aligner.finish()?);
+        if left.len() != right.len() { return Err(EncoderError::Dsd(DsdError::CounterOverflow)); }
+        self.aligned_pcm_frames = self.aligned_pcm_frames.checked_add(left.len() as u64)
+            .ok_or(EncoderError::TooManyFrames)?;
+        if self.aligned_pcm_frames != self.expected_pcm_frames {
+            return Err(EncoderError::Dsd(DsdError::InsufficientTail));
+        }
+        let bytes = self.bds.process(&left, &right)?;
+        self.dsd_flushed = true;
+        Ok(bytes)
+    }
+
+    pub fn flush_dsp(&mut self) -> Result<Vec<u8>, EncoderError> {
+        if !self.dsd_flushed { return Err(EncoderError::Dsd(DsdError::InputNotExhausted)); }
+        self.bds.flush_dsp()
+    }
+
+    pub fn finalize(self) -> Result<Vec<u8>, EncoderError> {
+        if !self.dsd_flushed { return Err(EncoderError::Dsd(DsdError::InputNotExhausted)); }
+        self.bds.finalize()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -481,6 +612,43 @@ mod tests {
         assert_eq!(parsed.metadata["conversion"]["ratio_up"], 10);
         assert_eq!(parsed.metadata["conversion"]["ratio_down"], 147);
         assert_eq!(parsed.metadata["latency"]["interpolator_advance_frames"], 51);
+    }
+
+    #[test]
+    fn direct_dsd_blocks_match_streaming_dsf_reader_output() {
+        let dsf = tiny_stereo_dsf();
+        let mut file_encoder = DsfBdsStreamEncoder::new(
+            Cursor::new(dsf), 24, serde_json::json!({"source_name":"fixture.dsf"}),
+        ).unwrap();
+        let mut file_output = file_encoder.prefix();
+        while let Some(bytes) = file_encoder.process_next_block().unwrap() {
+            file_output.extend(bytes);
+        }
+        file_output.extend(file_encoder.flush_dsd().unwrap());
+        file_output.extend(file_encoder.flush_dsp().unwrap());
+        let file_final = file_encoder.finalize().unwrap();
+        file_output[..44].copy_from_slice(&file_final[..44]);
+        file_output.extend_from_slice(&file_final[44..]);
+
+        let mut block_encoder = DsdBdsBlockEncoder::new(
+            2_822_400, 65, 24, serde_json::json!({"source_name":"fixture.dsf"}),
+        ).unwrap();
+        let mut block_output = block_encoder.prefix();
+        let left = [[0x55, 0xaa, 0x0f, 0xf0], [0x54, 0xaa, 0x0f, 0xf0], [0x57, 0xaa, 0x0f, 0xf0]];
+        let right = [[0xaa, 0x55, 0xf0, 0x0f], [0xab, 0x55, 0xf0, 0x0f], [0xa8, 0x55, 0xf0, 0x0f]];
+        for (index, valid_bits) in [32u32, 32, 1].into_iter().enumerate() {
+            block_output.extend(block_encoder.process_dsf_block(&left[index], &right[index], valid_bits).unwrap());
+        }
+        block_output.extend(block_encoder.flush_dsd().unwrap());
+        block_output.extend(block_encoder.flush_dsp().unwrap());
+        let block_final = block_encoder.finalize().unwrap();
+        block_output[..44].copy_from_slice(&block_final[..44]);
+        block_output.extend_from_slice(&block_final[44..]);
+        assert_eq!(block_output, file_output);
+        let parsed = parse_bds(&block_output).unwrap();
+        assert_eq!(parsed.header.osr, 64);
+        assert_eq!(parsed.header.sample_rate, 192_000);
+        assert_eq!(parsed.header.frame_count, 5);
     }
 
 }
