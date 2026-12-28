@@ -23,3 +23,11 @@ This establishes the reconstruction filter's finite-input tail behavior only. It
 ## CI execution record
 
 The 40-case matrix was executed in GitHub Actions run #150 (commit `c1d1b98a9a8ad4dc44b35cdfba0a8081183ac5b0`) using a compact 256-frame coherent analysis window and 256-frame warmup. The workflow completed successfully, including the matrix step. This confirms the runner executes across both profiles and all configured frequency/level combinations in CI; the shorter window is a smoke/diagnostic run and has lower frequency resolution than the standalone 1,024-frame default.
+
+## Fractional-delay accounting and offline alignment
+
+The full-chain reference now exposes interpolation delay, reconstruction/decimation delay, their total, and an exact integer/fractional decomposition in source-rate samples. The decomposition is metadata for alignment; it does not alter the codec output or silently discard samples.
+
+`tools/fractional_delay.py` provides an offline Blackman-windowed-sinc helper that advances a finite delayed signal by a known non-negative delay. It returns only the interior region with complete interpolation support and reports the first retained input index. Integer delays use an exact sample shift. The helper is intended for controlled reference analysis, not real-time playback.
+
+Regression tests cover a fractional-delay coherent tone, exact zero-delay behavior, invalid values, short input, and recomposition of the full-chain delay components. The existing steady-state matrix still reports unaligned THD+N; applying an offline alignment to that matrix is a separate validation step. The helper does not change BDS1 file layout or codec behavior.
