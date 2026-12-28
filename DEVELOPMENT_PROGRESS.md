@@ -2,13 +2,13 @@
 
 Persistent implementation handoff log. Update after every completed roadmap step or meaningful milestone. Record verified facts only.
 
-## Current milestone — Step 3: metadata semantic validation (in progress)
+## Current milestone — Step 4: DSP architecture and reference design (in progress)
 
-**Implementation:** committed and CI-validated on 2026-12-28.
+**Container milestone:** metadata and parser hardening implemented; latest Rust CI passed on 2026-12-28.
 
-**Validation commit:** `bfb4c3a9d4ffcb9a08e12136802f00265dc6f3de`
+**Latest source validation commit:** `711d45f5950482491231d3ba5053b67be7a738b3`
 
-**GitHub Actions:** Rust CI run `52270882242` — success. Formatting, 5 metadata unit tests, 9 integration tests, and Clippy passed.
+**GitHub Actions:** Rust CI run `52272250301` — success. Formatting, 9 metadata unit tests, 13 integration tests, and Clippy passed.
 
 ### Added
 - Strict JSON syntax parsing for metadata JSON-object records.
@@ -25,9 +25,10 @@ Persistent implementation handoff log. Update after every completed roadmap step
 - Added a regression test for the undersized-buffer retry path.
 - Latest GitHub Actions run `52271200738` for commit `9a2399642d9ba719509ce1786a98fe8d3680f350` passed formatting, 9 metadata unit tests, 10 integration tests, and Clippy.
 
-### Remaining in Step 3
-- Review metadata semantics against source_kind/profile and conversion provenance without inventing JSON keys not defined by the frozen spec.
-- Additional parser/index corruption and stream-reader recovery tests.
+### Step 3 closure and limitations
+- Added BDIX corruption tests proving that a damaged optional index disables seeking but does not invalidate otherwise readable sequential audio.
+- Added a profile-range regression test: BDS8 accepts PCM below 96 kHz, while BDS4 rejects a rate outside 44.1–96 kHz.
+- Metadata JSON records are syntax-checked as objects, but their application-specific key schemas remain intentionally unconstrained because the frozen registry does not define exact JSON keys. DSD conversion provenance still needs semantic validation once its exact schema is defined.
 - Step 2 still has the previously documented seekable-only reader and in-memory writer index limitations.
 
 ## Previous milestone — Step 2: bounded-memory sequential reader
@@ -64,7 +65,7 @@ Persistent implementation handoff log. Update after every completed roadmap step
 1. [x] BDSN v1 seekable writer and parser round-trip tests — CI passed.
 2. [x] Initial bounded-memory sequential reader — CI passed; 9 integration tests passed. Non-seekable adapters and bounded-memory writer index remain pending.
 3. [~] Metadata registry, JSON, artwork, BDLR, and adversarial validation implemented; latest CI passed (9 metadata unit tests, 10 integration tests). Cross-field validation and further parser/index corruption tests remain.
-4. [ ] BDS4/BDS8 DSP design, implementation, and independent fidelity validation.
+4. [~] DSP architecture and reference-design planning; coefficients and encoder implementation not yet started.
 5. [ ] WAV/FLAC/ALAC/DSF adapters and DSD-to-PCM conversion.
 6. [ ] Rust/WASM integration and browser application.
 7. [ ] Performance, memory, compatibility, and release validation.
