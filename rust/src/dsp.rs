@@ -189,6 +189,8 @@ pub struct PolyphaseInterpolator {
     osr: usize,
     phase_taps: Vec<Vec<f64>>,
     history: Vec<f64>,
+    history_len: usize,
+    write_index: usize,
     frames_processed: u64,
 }
 impl PolyphaseInterpolator {
@@ -200,30 +202,39 @@ impl PolyphaseInterpolator {
         let phase_taps: Vec<Vec<f64>> = (0..osr)
             .map(|phase| taps.iter().skip(phase).step_by(osr).copied().collect())
             .collect();
-        let max_len = phase_taps.iter().map(Vec::len).max().unwrap_or(0);
-        let history = vec![0.0; max_len.saturating_sub(1)];
-        Ok(Self { osr, phase_taps, history, frames_processed: 0 })
+        let history_len = phase_taps.iter().map(Vec::len).max().unwrap_or(0);
+        let history = vec![0.0; history_len.saturating_mul(2)];
+        Ok(Self {
+            osr, phase_taps, history, history_len, write_index: 0, frames_processed: 0,
+        })
     }
-    pub fn history_len(&self) -> usize { self.history.len() }
-    pub fn reset(&mut self) { self.history.fill(0.0); self.frames_processed = 0; }
+    pub fn history_len(&self) -> usize { self.history_len }
+    pub fn reset(&mut self) {
+        self.history.fill(0.0);
+        self.write_index = 0;
+        self.frames_processed = 0;
+    }
     pub fn process(&mut self, input: &[f64]) -> Result<Vec<f64>, DspError> {
         if input.iter().any(|v| !v.is_finite()) { return Err(DspError::NonFiniteInput); }
         let out_len = input.len().checked_mul(self.osr).ok_or(DspError::StateOverflow)?;
         self.frames_processed.checked_add(input.len() as u64).ok_or(DspError::StateOverflow)?;
         let mut output = Vec::with_capacity(out_len);
         for &sample in input {
+            self.write_index = if self.write_index == 0 {
+                self.history_len - 1
+            } else {
+                self.write_index - 1
+            };
+            self.history[self.write_index] = sample;
+            self.history[self.write_index + self.history_len] = sample;
+            let history = &self.history[self.write_index..self.write_index + self.history_len];
             for phase in &self.phase_taps {
                 let mut acc = 0.0;
-                for (q, &coefficient) in phase.iter().enumerate() {
-                    let value = if q == 0 { sample } else {
-                        self.history.get(q - 1).copied().unwrap_or(0.0)
-                    };
+                for (&coefficient, &value) in phase.iter().zip(history.iter()) {
                     acc += coefficient * value;
                 }
                 output.push(acc);
             }
-            for i in (1..self.history.len()).rev() { self.history[i] = self.history[i - 1]; }
-            if !self.history.is_empty() { self.history[0] = sample; }
             self.frames_processed += 1;
         }
         Ok(output)
@@ -257,7 +268,7 @@ impl TernaryReconstructor {
         if !group_delay_input.is_finite() { return Err(DspError::InvalidFirEdges); }
         let len = taps.len();
         Ok(Self {
-            osr, taps, history: vec![0.0; len], write_index: 0,
+            osr, taps, history: vec![0.0; len.saturating_mul(2)], write_index: 0,
             input_count: 0, output_count: 0, decimation_phase, flushed: false,
         })
     }
@@ -272,19 +283,24 @@ impl TernaryReconstructor {
         }
         self.input_count.checked_add(symbols.len() as u64).ok_or(DspError::StateOverflow)?;
         let mut output = Vec::with_capacity(symbols.len() / self.osr + 2);
+        let tap_len = self.taps.len();
         for &symbol in symbols {
+            self.write_index = if self.write_index == 0 {
+                tap_len - 1
+            } else {
+                self.write_index - 1
+            };
             self.history[self.write_index] = symbol as f64;
+            self.history[self.write_index + tap_len] = symbol as f64;
             if (self.input_count % self.osr as u64) as usize == self.decimation_phase {
+                let history = &self.history[self.write_index..self.write_index + tap_len];
                 let mut acc = 0.0;
-                let mut index = self.write_index;
-                for &coefficient in &self.taps {
-                    acc += coefficient * self.history[index];
-                    index = if index == 0 { self.history.len() - 1 } else { index - 1 };
+                for (&coefficient, &value) in self.taps.iter().zip(history.iter()) {
+                    acc += coefficient * value;
                 }
                 output.push(acc);
                 self.output_count += 1;
             }
-            self.write_index = (self.write_index + 1) % self.history.len();
             self.input_count += 1;
         }
         Ok(ReconstructionResult {
