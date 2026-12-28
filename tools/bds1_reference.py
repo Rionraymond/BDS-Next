@@ -113,7 +113,7 @@ def parse_bds1(data: bytes | bytearray | memoryview) -> ParsedBds1:
 
 def main() -> None:
     if len(sys.argv) != 2:
-        raise SystemExit("usage: validate_bds1_file.py <file.bds>")
+        raise SystemExit("usage: bds1_reference.py <file.bds>")
     path = Path(sys.argv[1])
     parsed = parse_bds1(path.read_bytes())
     print(json.dumps({
