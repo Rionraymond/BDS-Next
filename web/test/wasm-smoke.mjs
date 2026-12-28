@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs";
-import { initSync, WasmBdsEncoder, WasmBdsStreamEncoder, WasmDsdBdsBlockEncoder } from "../pkg/bds_core.js";
+import { initSync, WasmBdsEncoder, WasmBdsStreamEncoder, WasmDsdBdsBlockEncoder, WasmBdsBlockDecoder } from "../pkg/bds_core.js";
 
 const wasm = readFileSync(new URL("../pkg/bds_core_bg.wasm", import.meta.url));
 initSync({ module: wasm });
@@ -133,3 +133,42 @@ if (dsdMetadata.source.container !== "DSF" || dsdMetadata.conversion.ratio_up !=
 }
 writeFileSync("/tmp/bds1-wasm-dsf-smoke.bds", dsdBytes);
 console.log(`WASM DSF block-to-BDS8 smoke test passed: ${dsdBytes.byteLength} bytes.`);
+
+function decodeBdsBlockwise(bdsBytes, chunkSize) {
+  const view = new DataView(bdsBytes.buffer, bdsBytes.byteOffset, bdsBytes.byteLength);
+  const metadataSize = view.getUint32(40, true);
+  const payloadStart = 44 + metadataSize;
+  const decoder = new WasmBdsBlockDecoder(
+    bdsBytes.subarray(0, 44), bdsBytes.subarray(44, payloadStart),
+  );
+  const chunks = [];
+  for (let offset = payloadStart; offset < bdsBytes.byteLength; offset += chunkSize) {
+    const decoded = decoder.process_payload_chunk(
+      bdsBytes.subarray(offset, Math.min(offset + chunkSize, bdsBytes.byteLength)),
+    );
+    if (decoded.length) chunks.push(decoded);
+  }
+  const tail = decoder.finish();
+  if (tail.length) chunks.push(tail);
+  if (decoder.frames_emitted() !== decoder.declared_frames()) {
+    throw new Error("WASM BDS decoder did not emit its declared frame count");
+  }
+  const length = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+  const output = new Float64Array(length);
+  let offset = 0;
+  for (const chunk of chunks) {
+    output.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return output;
+}
+
+const decodedPcm = decodeBdsBlockwise(bytes, 13);
+if (decodedPcm.length !== frames * 2 || !decodedPcm.every(Number.isFinite)) {
+  throw new Error("WASM BDS4 block decoder output geometry/finite check failed");
+}
+const decodedDsdPcm = decodeBdsBlockwise(dsdBytes, 7);
+if (decodedDsdPcm.length !== 10 || !decodedDsdPcm.every(Number.isFinite)) {
+  throw new Error("WASM BDS8/DSF block decoder output geometry/finite check failed");
+}
+console.log("WASM BDS4/BDS8 incremental decoder smoke tests passed.");

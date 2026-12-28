@@ -1,6 +1,7 @@
 //! Minimal WebAssembly surface for bounded stereo PCM-to-BDS1 encoding.
 
 use crate::encoder::{BdsEncoder, DsdBdsBlockEncoder};
+use crate::decoder::BdsBlockDecoder;
 use crate::Profile;
 use serde_json::Value;
 use wasm_bindgen::prelude::*;
@@ -277,3 +278,67 @@ impl WasmDsdBdsBlockEncoder {
     pub fn abort(&mut self) { self.inner = None; }
 }
 
+
+/// WebAssembly block decoder for a BDS1 header/metadata prefix and streamed payload.
+#[wasm_bindgen]
+pub struct WasmBdsBlockDecoder {
+    inner: Option<BdsBlockDecoder>,
+}
+
+#[wasm_bindgen]
+impl WasmBdsBlockDecoder {
+    #[wasm_bindgen(constructor)]
+    pub fn new(header_bytes: &[u8], metadata_bytes: &[u8]) -> Result<WasmBdsBlockDecoder, JsValue> {
+        let decoder = BdsBlockDecoder::new(header_bytes, metadata_bytes)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        Ok(Self { inner: Some(decoder) })
+    }
+
+    /// Decode one payload chunk. Returned Float64Array is interleaved L,R.
+    pub fn process_payload_chunk(&mut self, bytes: &[u8]) -> Result<Vec<f64>, JsValue> {
+        let decoder = self.inner.as_mut()
+            .ok_or_else(|| JsValue::from_str("decoder is finalized or aborted"))?;
+        let block = decoder.process_payload_chunk(bytes)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        Ok(interleave_pcm(block.left, block.right))
+    }
+
+    /// Validate final byte count, Radix-3 padding, and CRC32, then drain PCM tail.
+    pub fn finish(&mut self) -> Result<Vec<f64>, JsValue> {
+        let decoder = self.inner.as_mut()
+            .ok_or_else(|| JsValue::from_str("decoder is finalized or aborted"))?;
+        let block = decoder.finish().map_err(|e| JsValue::from_str(&e.to_string()))?;
+        Ok(interleave_pcm(block.left, block.right))
+    }
+
+    pub fn frames_emitted(&self) -> Result<u64, JsValue> {
+        self.inner.as_ref().map(BdsBlockDecoder::frames_emitted)
+            .ok_or_else(|| JsValue::from_str("decoder is finalized or aborted"))
+    }
+
+    pub fn declared_frames(&self) -> Result<u64, JsValue> {
+        self.inner.as_ref().map(|decoder| decoder.header.frame_count)
+            .ok_or_else(|| JsValue::from_str("decoder is finalized or aborted"))
+    }
+
+    pub fn sample_rate(&self) -> Result<u32, JsValue> {
+        self.inner.as_ref().map(|decoder| decoder.header.sample_rate)
+            .ok_or_else(|| JsValue::from_str("decoder is finalized or aborted"))
+    }
+
+    pub fn bit_depth(&self) -> Result<u8, JsValue> {
+        self.inner.as_ref().map(|decoder| decoder.header.bit_depth)
+            .ok_or_else(|| JsValue::from_str("decoder is finalized or aborted"))
+    }
+
+    pub fn abort(&mut self) { self.inner = None; }
+}
+
+fn interleave_pcm(left: Vec<f64>, right: Vec<f64>) -> Vec<f64> {
+    let mut output = Vec::with_capacity(left.len().saturating_mul(2));
+    for (left_sample, right_sample) in left.into_iter().zip(right) {
+        output.push(left_sample);
+        output.push(right_sample);
+    }
+    output
+}
