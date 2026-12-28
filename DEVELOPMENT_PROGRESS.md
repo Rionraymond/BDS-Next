@@ -312,3 +312,12 @@ After each completed roadmap step, update this file with date, commit, implement
 - GitHub Actions run #150 (`52289172090`), commit `c1d1b98a9a8ad4dc44b35cdfba0a8081183ac5b0`, completed successfully.
 - CI executed all 40 reconstructed-PCM combinations across BDS4/BDS8, five source-Nyquist-relative tone positions, and four amplitudes using a 256-frame coherent analysis window and 256-frame warmup.
 - This validates execution and regression coverage of the experimental matrix, not production audio quality. The compact CI record has lower frequency resolution than the standalone 1,024-frame default.
+
+
+### Fractional FIR-delay accounting and offline alignment (2026-12-28)
+- Full-chain reference now exposes interpolation delay, reconstruction/decimation delay, total FIR delay, and integer/fractional decomposition in source-rate samples.
+- Added `tools/fractional_delay.py`, a bounded-support Blackman-windowed-sinc offline advance helper. It trims edges rather than padding/wrapping; integer shifts remain exact.
+- Added regression tests for fractional-tone phase alignment, zero-delay identity, invalid/short input, and delay-component recomposition for BDS4/BDS8.
+- This is measurement infrastructure only. The production signal path is unchanged; current matrix THD+N results remain unaligned and should not be compared as phase-aligned residuals.
+- CI validation pending.
+- Next: validate the alignment helper against the actual full-chain coherent-tone output, then test alias rejection and transient response.
