@@ -183,3 +183,8 @@ After each completed roadmap step, update this file with date, commit, implement
 - The full reference preserves state across arbitrary processing chunks and resets all channel/filter/modulator state deterministically. It checks that both reconstructed channels emit exactly one frame per source PCM frame and rejects non-finite output.
 - Added BDS4/BDS8 regression tests for output shape, symbol count, finite values, overload diagnostics, chunk equivalence, and reset reproducibility.
 - Documented the chain in `docs/FULL_STEREO_REFERENCE_CHAIN.md`. This is orchestration validation only; the candidate modulator remains experimental and full-chain fidelity, alias rejection, in-band noise, THD+N, and real-time performance are not yet established.
+
+
+### Full-chain latency audit (2026-12-28)
+- Corrected the reconstruction timing field: the selected decimation phase does not remove the FIR's delay. The component now exposes its group delay in source-rate samples instead of mislabeling it as a residual fractional delay.
+- The end-to-end reference now exposes combined interpolation plus reconstruction FIR latency in source-rate samples. The delay is not yet compensated, and the FIR tail is not flushed; the chain is a stateful measurement reference, not yet a delay-aligned offline renderer.
