@@ -122,5 +122,6 @@ After each completed roadmap step, update this file with date, commit, implement
 - Added a direct complex-response regression test at 20 kHz for both OSR32 and OSR64. The current candidate calculation gives approximately -0.00041 dB at 20 kHz for both profiles; this is a filter-candidate calculation, not end-to-end BDS response validation.
 - Updated cost tests and candidate documentation: OSR32 now has 3,211 taps; OSR64 has 6,421 taps. Estimated stereo arithmetic at 48 kHz is approximately 0.3083 and 0.6164 GMAC/s respectively. At BDS8 1.536 MHz input the estimate is approximately 19.725 GMAC/s stereo.
 - Updated `docs/DSP_SPEC.md` with the 20 kHz requirement and explicitly required end-to-end verification before claiming it is preserved.
-- These changes are awaiting CI. FIR remains exploratory and is not yet connected to the production encoder.
+- GitHub Actions run `52277196439` (run #62) passed Rust formatting/tests/Clippy and the full Python test suite, including direct 20 kHz response checks and updated resource-estimator expectations. Two earlier intermediate runs failed only because their commits contained the new FIR geometry before the subsequent test-expectation update; the consolidated run passed.
+- FIR remains exploratory and is not yet connected to the production encoder.
 
