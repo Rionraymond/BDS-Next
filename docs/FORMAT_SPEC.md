@@ -32,7 +32,7 @@ All multibyte fields are little-endian.
 | 6 | 2 | header_size | `44` |
 | 8 | 4 | sample_rate | PCM rate presented to the encoder, Hz |
 | 12 | 1 | bit_depth | Encoded PCM precision: 16 or 24 |
-| 13 | 1 | channels | Channel count; supported by this implementation: 1–8 |
+| 13 | 1 | channels | Channel count; supported by this implementation: 2 (stereo only) |
 | 14 | 2 | osr | `32` = BDS4; `64` = BDS8 |
 | 16 | 4 | reserved | Must be zero |
 | 20 | 8 | frame_count | PCM frames per channel |
@@ -72,10 +72,12 @@ Recommended BDS-Next keys:
 - `source`: original format, sample rate, bit depth, channels, and source kind
 - `conversion`: DSD/DSF conversion ratio, filter, implementation version, and parameters when applicable
 - `encoder`: implementation/build and profile details
-- `encoder_diagnostics`: optional diagnostics, not required for playback
-- `tags`: optional title, artist, album, genre, date, track/disc information, comments, and lyrics
+- `latency`: interpolation group delay, whole-frame advance, and residual delay.
+- `interpolator_filter`: optional reconstruction coefficient identity and parameters (`design`, `revision`, source cutoff, transition width, attenuation target, tap count, and group delay). When present, a decoder must reproduce and validate this design; unknown revisions must not be silently interpreted as the current filter.
+- `encoder_diagnostics`: optional diagnostics, not required for playback.
+- `tags`: optional title, artist, album, genre, date, track/disc information, comments, and lyrics.
 
-Unknown JSON keys must be ignored by readers. Known profile/OSR identity fields must not contradict the fixed header. Keep metadata at or below 1 MiB. Large artwork is not part of the legacy v1 binary payload; do not introduce a new binary metadata block or silently exceed the metadata limit.
+Unknown JSON keys must be ignored by readers. Known profile/OSR identity fields must not contradict the fixed header. Readers may ignore diagnostic-only keys, but must honor a recognized interpolator filter descriptor when decoding. Keep metadata at or below 1 MiB. Large artwork is not part of the legacy v1 binary payload; do not introduce a new binary metadata block or silently exceed the metadata limit.
 
 ## 5. Ternary payload packing
 
