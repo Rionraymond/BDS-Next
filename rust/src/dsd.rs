@@ -628,60 +628,75 @@ mod tests {
     use super::*;
 
     #[allow(clippy::too_many_arguments)] // Test-only scalar reference keeps the oracle explicit.
-    fn reference_emit_until(
-        taps: &[f64],
-        history: &[i8],
+    struct DirectDsdReference<'a> {
+        taps: &'a [f64],
+        history: Vec<i8>,
         history_len: usize,
         write_index: usize,
         input_count: u64,
-        next_output: &mut u64,
-        available: u64,
-        output: &mut Vec<f64>,
-    ) {
-        while *next_output * DSD_RATIO_DOWN < available {
-            let t = *next_output * DSD_RATIO_DOWN;
-            let last_input = input_count.saturating_sub(1);
-            let max_n = (t / DSD_RATIO_UP).min(last_input);
-            let oldest_intermediate = t.saturating_sub(taps.len() as u64 - 1);
-            let min_n = oldest_intermediate.div_ceil(DSD_RATIO_UP);
-            let mut acc = 0.0;
-            if input_count > 0 && min_n <= max_n {
-                for n in min_n..=max_n {
-                    let tap_index = (t - n * DSD_RATIO_UP) as usize;
-                    let age = (last_input - n) as usize;
-                    let history_index =
-                        (write_index + history_len - (age % history_len)) % history_len;
-                    acc += taps[tap_index] * history[history_index] as f64;
-                }
+        next_output: u64,
+        output: Vec<f64>,
+    }
+
+    impl<'a> DirectDsdReference<'a> {
+        fn new(taps: &'a [f64]) -> Self {
+            let history_len = taps.len().div_ceil(DSD_RATIO_UP as usize) + 1;
+            Self {
+                taps,
+                history: vec![0; history_len],
+                history_len,
+                write_index: 0,
+                input_count: 0,
+                next_output: 0,
+                output: Vec::new(),
             }
-            output.push(acc);
-            *next_output += 1;
         }
+
+        fn emit_until(&mut self, available: u64) {
+            while self.next_output * DSD_RATIO_DOWN < available {
+                let t = self.next_output * DSD_RATIO_DOWN;
+                let last_input = self.input_count.saturating_sub(1);
+                let max_n = (t / DSD_RATIO_UP).min(last_input);
+                let oldest_intermediate = t.saturating_sub(self.taps.len() as u64 - 1);
+                let min_n = oldest_intermediate.div_ceil(DSD_RATIO_UP);
+                let mut acc = 0.0;
+                if self.input_count > 0 && min_n <= max_n {
+                    for n in min_n..=max_n {
+                        let tap_index = (t - n * DSD_RATIO_UP) as usize;
+                        let age = (last_input - n) as usize;
+                        let history_index = (self.write_index + self.history_len
+                            - (age % self.history_len)) % self.history_len;
+                        acc += self.taps[tap_index] * self.history[history_index] as f64;
+                    }
+                }
+                self.output.push(acc);
+                self.next_output += 1;
+            }
+        }
+
+        fn process(&mut self, bits: &[i8]) {
+            for &bit in bits {
+                self.history[self.write_index] = bit;
+                self.input_count += 1;
+                self.emit_until(self.input_count * DSD_RATIO_UP);
+                self.write_index = (self.write_index + 1) % self.history_len;
+            }
+        }
+
+        fn flush(&mut self) {
+            self.write_index = (self.write_index + self.history_len - 1) % self.history_len;
+            let available = self.input_count * DSD_RATIO_UP + self.taps.len() as u64 - 1;
+            self.emit_until(available);
+        }
+
+        fn into_output(self) -> Vec<f64> { self.output }
     }
 
     fn reference_resample(bits: &[i8], taps: &[f64]) -> Vec<f64> {
-        let history_len = taps.len().div_ceil(DSD_RATIO_UP as usize) + 1;
-        let mut history = vec![0i8; history_len];
-        let mut write_index = 0usize;
-        let mut input_count = 0u64;
-        let mut next_output = 0u64;
-        let mut output = Vec::new();
-        for &bit in bits {
-            history[write_index] = bit;
-            input_count += 1;
-            reference_emit_until(
-                taps, &history, history_len, write_index, input_count,
-                &mut next_output, input_count * DSD_RATIO_UP, &mut output,
-            );
-            write_index = (write_index + 1) % history_len;
-        }
-        write_index = (write_index + history_len - 1) % history_len;
-        let available = input_count * DSD_RATIO_UP + taps.len() as u64 - 1;
-        reference_emit_until(
-            taps, &history, history_len, write_index, input_count,
-            &mut next_output, available, &mut output,
-        );
-        output
+        let mut reference = DirectDsdReference::new(taps);
+        reference.process(bits);
+        reference.flush();
+        reference.into_output()
     }
 
     #[test]
