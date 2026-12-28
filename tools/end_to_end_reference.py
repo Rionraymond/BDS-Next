@@ -1,0 +1,50 @@
+"""Experimental full stereo BDS DSP reference: interpolation, modulation, reconstruction."""
+from __future__ import annotations
+import math
+from dataclasses import dataclass
+from typing import Iterable
+from reconstruction_reference import TernaryReconstructor
+from stereo_pipeline_reference import StereoReferencePipeline, StereoResult
+
+@dataclass(frozen=True)
+class EndToEndResult:
+    encoded: StereoResult
+    left_pcm: tuple[float, ...]
+    right_pcm: tuple[float, ...]
+    input_frames_processed: int
+
+class StereoEndToEndReference:
+    """Stateful experimental stereo reference chain; not a production codec."""
+    def __init__(self, profile: str, input_sample_rate: int = 48000,
+                 source_cutoff_hz: float | None = None,
+                 transition_hz: float | None = None):
+        self.encoder = StereoReferencePipeline(profile, input_sample_rate,
+                                               source_cutoff_hz, transition_hz)
+        osr = self.encoder.osr
+        self.left_reconstructor = TernaryReconstructor(
+            osr, input_sample_rate, source_cutoff_hz, transition_hz)
+        self.right_reconstructor = TernaryReconstructor(
+            osr, input_sample_rate, source_cutoff_hz, transition_hz)
+        self.input_frames_processed = 0
+
+    def reset(self) -> None:
+        self.encoder.reset()
+        self.left_reconstructor.reset()
+        self.right_reconstructor.reset()
+        self.input_frames_processed = 0
+
+    def process(self, left_pcm: Iterable[float],
+                right_pcm: Iterable[float]) -> EndToEndResult:
+        encoded = self.encoder.process(left_pcm, right_pcm)
+        left = self.left_reconstructor.process(
+            encoded.left.modulator.symbols).samples
+        right = self.right_reconstructor.process(
+            encoded.right.modulator.symbols).samples
+        if len(left) != len(right):
+            raise RuntimeError("reconstructed stereo channel lengths diverged")
+        self.input_frames_processed += encoded.frames_processed
+        if len(left) != encoded.frames_processed:
+            raise RuntimeError("reconstruction output frame count mismatch")
+        if not all(math.isfinite(x) for x in left + right):
+            raise RuntimeError("non-finite reconstruction output")
+        return EndToEndResult(encoded, left, right, self.input_frames_processed)
