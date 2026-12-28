@@ -59,7 +59,7 @@
 5. Validate the File System Access API and OPFS streaming paths in supported browsers; verify cancellation/error cleanup and long-file behavior while preserving the existing 44-byte BDS1 header and contiguous payload.
 6. Add DFF/DSDIFF and FLAC input, and complete DSD-derived 24-bit quantization/dither and inter-sample headroom policy. Browser DSF block streaming is now implemented but still requires cross-browser and long-file validation.
 7. Verify BDS1 interoperability with independent readers/writers and complete objective plus listening validation.
-8. Improve the initial reconstruction boundary window and qualify PCM fidelity. The Rust stream decoder, WebAssembly block decoder, and browser BDS-to-WAV path now exist; the first boundary window is still not transparent-qualified and integer WAV output uses no dither. See [BDS1_DECODER_DESIGN.md](docs/BDS1_DECODER_DESIGN.md).
+8. Expand decoder boundary/transient validation across BDS4/BDS8, sample rates, and real audio; complete PCM fidelity acceptance. The decoder now consumes optional per-channel pre-roll in BDS1 JSON metadata while preserving legacy BDS1 compatibility and unchanged payload geometry. Integer WAV output still uses no dither. See [BDS1_DECODER_DESIGN.md](docs/BDS1_DECODER_DESIGN.md).
 
 ## Release gates
 
@@ -93,3 +93,7 @@
 - Added an experimental bounded-memory Rust BDS1 stereo PCM decoder. It validates the streaming reader/CRC, Radix-3 unpacking and neutral padding, reconstructs independent L/R channels, flushes the reconstruction FIR, uses the filter descriptor from metadata, and emits exactly the declared PCM frame count. The steady-state reference comparison passes; startup boundary transparency and browser/WASM decoding remain open.
 
 - Added a browser BDS1 v1 parser and incremental WebAssembly decoder path. The worker validates header/metadata/file geometry, streams payload chunks through the Rust block decoder, verifies Radix-3 padding and CRC32, then writes 16/24-bit stereo PCM WAV through File System Access API, OPFS, or the 256 MiB fallback. WASM smoke tests decode both BDS4 PCM and BDS8 DSF-derived BDS files; browser parser/WAV-output tests pass in CI run #318.
+
+
+- Added compatibility-preserving BDS1 interpolation pre-roll metadata. The decoder validates and unpacks each channel's radix-3 pre-roll, primes its reconstruction FIR state, and keeps reconstruction-delay trimming across payload plus tail. Legacy files without pre-roll retain the previous decoder path.
+- Added decoder regression coverage for pre-roll metadata validity, malformed hex, legacy fallback, short-file frame counts, and full-chain waveform alignment. CI run #327 passed all Rust unit tests; Clippy flagged two style issues that are being corrected before the full workflow can proceed.

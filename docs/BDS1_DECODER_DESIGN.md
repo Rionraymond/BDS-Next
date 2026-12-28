@@ -12,11 +12,13 @@
 
 The encoder finite-file contract is also implemented: it advances the interpolation FIR by its integer-frame group delay, then uses the matching interpolation drain to complete the exact frame_count × channels × OSR symbol geometry. No file-level chunks or new extension were introduced.
 
-## Known boundary limitation
+## Interpolation pre-roll and compatibility
 
-The v1 payload stores exactly frame_count × channels × OSR symbols and has no explicit pre-roll field. The decoder returns the exact declared duration, but the initial reconstruction window has a zero-state boundary transient because the encoder-advanced stream does not carry the discarded interpolation pre-roll symbols. Steady-state reconstructed samples match the full two-FIR reference after that startup window; the first boundary window is not yet qualified for transparent restoration.
+The BDS1 v1 header and contiguous payload geometry remain unchanged. New encoder output stores the discarded per-channel interpolation pre-roll in the existing JSON metadata object using the `pre_roll` member. Each channel is encoded as a radix-3 packed byte stream represented by hexadecimal text, with an explicit symbol count and encoding identifier. The pre-roll is metadata, not additional payload symbols; the header still declares exactly frame_count × channels × OSR payload symbols.
 
-This is a real codec limitation, not a parser or CRC failure. A future compatibility-preserving improvement must either define bounded pre-roll in JSON metadata (with deterministic writer patching), use a separately validated boundary reconstruction strategy, or otherwise preserve the same BDS1 v1 header/payload geometry. Do not silently redefine frame_count or claim bit-perfect reconstruction.
+The decoder validates the encoding identifier, symbol count, hexadecimal representation, radix-3 byte range, and neutral padding. It primes independent left/right reconstruction FIR states with the pre-roll, then removes the reconstruction group delay across payload and flushed tail. This restores the initial filter history without changing frame count, payload size, CRC scope, or the .bds extension.
+
+Legacy BDS1 files without a `pre_roll` member remain readable through the prior zero-state delay-trim path. Their initial boundary window has not been qualified for transparent restoration. Pre-roll parity currently has deterministic synthetic regression coverage; it is not a substitute for broad objective audio-quality tests or listening validation.
 
 ## Tests
 
@@ -24,9 +26,11 @@ This is a real codec limitation, not a parser or CRC failure. A future compatibi
 - Multiple payload chunk sizes and whole-file/block decode equivalence.
 - Exact output frame count and finite stereo samples.
 - CRC corruption rejection.
-- Steady-state waveform equality against the delay-trimmed full DSP reference.
+- Full deterministic waveform alignment against the delay-trimmed full DSP reference with pre-roll priming.
+- Per-channel pre-roll decode/validation and malformed-hex rejection.
+- Legacy metadata fallback when pre-roll is absent.
 - Filter identity round-trip through JSON metadata.
 
 ## Release rule
 
-The Rust reference decoder and WebAssembly block decoder are implemented. The browser worker streams BDS payload chunks, validates CRC/padding, reconstructs PCM, and writes a WAV file through File System Access API, OPFS, or a bounded memory fallback. WASM smoke tests cover BDS4 PCM and BDS8 DSF-derived files. Boundary-transient correction, long-file stress, reconstructed-PCM quality acceptance, and listening comparison remain open. Do not advertise production playback, bit-perfect behavior, or transparent PCM restoration.
+The Rust reference decoder and WebAssembly block decoder are implemented. The browser worker streams BDS payload chunks, validates CRC/padding, reconstructs PCM, and writes a WAV file through File System Access API, OPFS, or a bounded memory fallback. WASM smoke tests cover BDS4 PCM and BDS8 DSF-derived files. Broad boundary/transient matrices, long-file stress, reconstructed-PCM quality acceptance, and listening comparison remain open. Do not advertise production playback, bit-perfect behavior, or transparent PCM restoration.

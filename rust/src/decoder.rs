@@ -5,6 +5,8 @@ use crate::{BdsStreamReader, Error as ContainerError, Header};
 use serde_json::Value;
 use std::io::{Read, Seek};
 
+type PreRollChannels = (Vec<i8>, Vec<i8>);
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum DecoderError {
     Container(ContainerError),
@@ -192,7 +194,7 @@ impl BdsBlockDecoder {
 fn decode_pre_roll(
     metadata: &Value,
     expected_symbols: usize,
-) -> Result<Option<(Vec<i8>, Vec<i8>)>, DecoderError> {
+) -> Result<Option<PreRollChannels>, DecoderError> {
     let Some(value) = metadata.get("pre_roll") else { return Ok(None); };
     if value.get("encoding").and_then(Value::as_str)
             != Some("radix3-5-trits-per-byte-hex")
@@ -205,7 +207,7 @@ fn decode_pre_roll(
         if text.len() % 2 != 0 { return Err(DecoderError::PreRollMetadataMismatch); }
         let bytes = text.as_bytes();
         let mut output = Vec::with_capacity(bytes.len() / 2);
-        for pair in bytes.chunks_exact(2) {
+        for pair in bytes.as_chunks::<2>().0 {
             let digit = |c: u8| -> Option<u8> {
                 match c {
                     b'0'..=b'9' => Some(c - b'0'),
@@ -261,12 +263,10 @@ fn make_reconstructors(
         if left_warmup.len() != delay_frames || right_warmup.len() != delay_frames {
             return Err(DecoderError::PreRollMetadataMismatch);
         }
-        // Pre-roll supplies the missing FIR history, but the reconstruction
-        // filter still contributes its D-symbol group delay to source alignment.
-        Ok((left, right, delay_frames))
-    } else {
-        Ok((left, right, delay_frames))
+        // Pre-roll supplies missing FIR history. The reconstruction group delay
+        // is still trimmed across payload and tail to align source frame zero.
     }
+    Ok((left, right, delay_frames))
 }
 
 fn crc32_update(mut crc: u32, bytes: &[u8]) -> u32 {
