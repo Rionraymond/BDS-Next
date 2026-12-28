@@ -176,3 +176,10 @@ After each completed roadmap step, update this file with date, commit, implement
 - The no-metadata default reserves up to 10% of Nyquist for transition and retains a 20 kHz passband at 44.1 kHz and above when the available margin permits. At higher sample rates the passband expands with source bandwidth rather than remaining fixed at 20 kHz.
 - Added regression coverage for 44.1 kHz / 20 kHz passband, the stop edge at Nyquist, and rejection of impossible transition geometry. Updated source-bandwidth documentation accordingly.
 - This correction is a filter-geometry fix, not a measured end-to-end fidelity result. The current interpolation and reconstruction candidates still require dense frequency-response, alias, modulator-noise, and full-chain measurements.
+
+
+### Full stereo interpolation/modulation/reconstruction orchestration (2026-12-28)
+- Added `tools/end_to_end_reference.py`, connecting the existing independent stereo interpolation/modulator path to independent left/right reconstruction FIR decimators. It returns source-rate stereo PCM plus intermediate symbol diagnostics.
+- The full reference preserves state across arbitrary processing chunks and resets all channel/filter/modulator state deterministically. It checks that both reconstructed channels emit exactly one frame per source PCM frame and rejects non-finite output.
+- Added BDS4/BDS8 regression tests for output shape, symbol count, finite values, overload diagnostics, chunk equivalence, and reset reproducibility.
+- Documented the chain in `docs/FULL_STEREO_REFERENCE_CHAIN.md`. This is orchestration validation only; the candidate modulator remains experimental and full-chain fidelity, alias rejection, in-band noise, THD+N, and real-time performance are not yet established.
