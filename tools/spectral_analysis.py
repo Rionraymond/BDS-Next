@@ -87,6 +87,70 @@ class ToneResult:
     thdn_db: float
     total_rms: float
 
+
+@dataclass(frozen=True)
+class BandResidualResult:
+    fundamental_bin: int
+    low_band_rms: float
+    upper_band_rms: float
+    low_band_db_relative_to_fundamental: float
+    upper_band_db_relative_to_fundamental: float
+    low_band_hz: float
+    split_hz: float
+    high_band_hz: float
+
+def measure_coherent_band_residual(
+        samples: Sequence[float], sample_rate_hz: float,
+        fundamental_bin: int, split_hz: float,
+        low_hz: float = 20.0, high_hz: float | None = None,
+        guard_bins: int = 0) -> BandResidualResult:
+    """Partition non-DC residual power around a coherent fundamental.
+
+    The fundamental and optional adjacent guard bins are excluded from both
+    bands. Harmonics and all other bins remain included. The lower band is
+    [low_hz, split_hz]; the upper band is (split_hz, high_hz]. This is a
+    diagnostic partition, not a standardized noise measurement.
+    """
+    _validate(samples, sample_rate_hz)
+    n = len(samples)
+    nyquist = sample_rate_hz / 2.0
+    upper = nyquist if high_hz is None else float(high_hz)
+    if not 1 <= fundamental_bin < n // 2:
+        raise ValueError("fundamental bin must be strictly between DC and Nyquist")
+    if guard_bins < 0:
+        raise ValueError("guard_bins must be non-negative")
+    if (not math.isfinite(low_hz) or not math.isfinite(split_hz)
+            or not math.isfinite(upper) or low_hz < 0
+            or not low_hz < split_hz < upper <= nyquist):
+        raise ValueError("bands must satisfy 0 <= low < split < high <= Nyquist")
+    transformed = _fft([complex(float(x), 0.0) for x in samples])
+    excluded = set(range(max(1, fundamental_bin - guard_bins),
+                         min(n // 2, fundamental_bin + guard_bins) + 1))
+    bin_hz = sample_rate_hz / n
+    low_start = max(1, math.ceil(low_hz / bin_hz))
+    split_bin = math.floor(split_hz / bin_hz)
+    upper_end = min(n // 2, math.floor(upper / bin_hz))
+
+    def band_power(first: int, last: int) -> float:
+        power = 0.0
+        for k in range(first, last + 1):
+            if k in excluded:
+                continue
+            factor = 1.0 if k == n // 2 else 2.0
+            power += factor * abs(transformed[k]) ** 2 / (n * n)
+        return power
+
+    low_rms = math.sqrt(band_power(low_start, min(split_bin, n // 2)))
+    upper_rms = math.sqrt(band_power(max(low_start, split_bin + 1), upper_end))
+    fundamental_peak = 2.0 * abs(transformed[fundamental_bin]) / n
+    fundamental_rms = fundamental_peak / math.sqrt(2.0)
+    def relative_db(value: float) -> float:
+        return (20.0 * math.log10(value / fundamental_rms)
+                if value > 0 and fundamental_rms > 0 else -math.inf)
+    return BandResidualResult(fundamental_bin, low_rms, upper_rms,
+        relative_db(low_rms), relative_db(upper_rms), low_hz,
+        split_bin * bin_hz, upper_end * bin_hz)
+
 def measure_coherent_tone(samples: Sequence[float], sample_rate_hz: float,
                           fundamental_bin: int, guard_bins: int=0) -> ToneResult:
     """Measure coherent-tone THD+N.
