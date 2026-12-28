@@ -2,7 +2,7 @@
 
 BDS-Next is the next-generation implementation of the existing BDS audio codec. It retains the established **BDS1 v1 container and .bds extension** while developing independently validated BDS4/OSR32 and BDS8/OSR64 DSP profiles. The implementation targets a Rust core, WebAssembly delivery, and a browser-based interface.
 
-> **Container direction: BDS1 v1 compatibility. No BDSN container or .bdsn output is used.** The Rust core includes the existing BDS1 parser/writer/reader, an experimental source-aware stereo DSP chain, incremental radix-3 packing, a stateful PCM-to-BDS1 encoder API, and an experimental 10/147 DSF-to-PCM path. A wasm-bindgen API and browser WAV encoder are built and smoke-tested in CI. DSP quality remains experimental.
+> **Container direction: BDS1 v1 compatibility. No BDSN container or .bdsn output is used.** The Rust core includes the existing BDS1 parser/writer/reader, an experimental source-aware stereo DSP chain, incremental radix-3 packing, a stateful PCM-to-BDS1 encoder API, and an experimental 10/147 DSF-to-PCM path. A wasm-bindgen API and browser WAV encoder/decoder are built and smoke-tested in CI. The browser can decode BDS1 to WAV and preview it through the browser audio element. DSP quality remains experimental.
 
 ## Core design
 
@@ -25,7 +25,7 @@ The Rust crate bds-core provides the BDS1 v1 parser, incremental writer, bounded
 
 The encoder API is stateful and processes bounded stereo blocks while retaining FIR, modulator and packer state. The file writer requires a declared frame count so it can validate payload geometry and patch the final header/CRC. A separate BdsStreamEncoder emits a small prefix, bounded payload blocks, and the final header/tail; the browser writes these blocks directly to a user-selected file where the File System Access API is available. The on-disk payload remains contiguous and the 44-byte header is patched at finalization. DSP coefficients remain experimental. Measured low-level THD+N/tracking results are not acceptable for a high-resolution release, and successful file generation is not evidence of audio transparency.
 
-**Decoder status:** the BDS1 container reader and incremental radix-3 symbol unpacker are implemented, but a complete profile-matched PCM decoder and browser playback path remain roadmap work.
+**Decoder status:** profile-matched Rust and WebAssembly BDS1 block decoders are implemented. New files carry paired per-channel pre-roll/post-roll metadata for finite-file reconstruction; the browser can stream-decode BDS1 to 16/24-bit PCM WAV, save it, or preview the decoded WAV. Browser preview is not a bit-perfect audio-device path, and reconstructed-PCM transparency remains under validation.
 
 See docs/RUST_DSP_PORT.md, docs/VALIDATION_SNAPSHOT_2026-12-28.md and DEVELOPMENT_PROGRESS.md.
 
@@ -45,7 +45,7 @@ An experimental Rust 10/147 rational low-pass resampler is connected to a stream
 - docs/ — format, DSP, encoder, and architecture specifications.
 - rust/ — Rust BDS1 parser/writer/reader, experimental DSP chain, stateful encoder, and tests.
 - tools/ — deterministic DSP stimuli, FIR, spectral, and experimental modulator references.
-- web/ — experimental Vite browser encoder for stereo 16/24-bit integer PCM WAV; see [web/README.md](web/README.md).
+- web/ — experimental Vite browser encoder for stereo PCM WAV/DSF and BDS1-to-WAV decoder with browser preview; see [web/README.md](web/README.md).
 
 ## Development principles
 
