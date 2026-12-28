@@ -362,9 +362,9 @@ impl StereoDsdToPcm {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub type StereoDsdBitsBlock = (Vec<i8>, Vec<i8>);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DsfInfo {
     pub sample_rate_hz: u32,
     pub sample_count_per_channel: u64,
