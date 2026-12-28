@@ -1,6 +1,7 @@
 # BDS-Next Architecture
 
-**Status:** initial design. Components and interfaces are provisional until implemented and tested.
+**Container compatibility:** established BDS1 v1, .bds extension.  
+**DSP status:** experimental; no profile is yet production-validated.
 
 ## High-level pipeline
 
@@ -13,39 +14,39 @@ Input files
              ↓
 Input validation and source metadata
              ↓
-Automatic profile selection
-  ├─ BDS4 / OSR32: ordinary PCM 44.1–96 kHz (user-selectable)
-  └─ BDS8 / OSR64: any non-zero PCM rate; mandatory for DSD-derived PCM and ordinary PCM >96 kHz
+Profile selection (BDS4/OSR32 or BDS8/OSR64)
              ↓
-Stateful BDS encoder
+Stateful FIR interpolation + ternary modulator
              ↓
-BDS-Next container writer
+Radix-3 symbol packing
              ↓
-BDS file
+BDS1 v1 writer: 44-byte header + JSON metadata + contiguous payload
              ↓
-Container parser → BDS decoder → browser audio output
+.bds file
+             ↓
+BDS1 parser → profile-specific BDS decoder → browser audio output
 ```
 
 ## Modules
 
-- **Input adapters:** file parsing and PCM/DSD decoding. Each adapter reports source format, source rate, bit depth where applicable, channel layout, and metadata.
-- **DSD converter:** converts DSD bitstreams to the agreed PCM target rates. It must expose conversion parameters and diagnostics.
-- **Profile selector:** deterministic selection of OSR32 or OSR64 based on source type and effective PCM rate.
-- **Encoder:** stateful, chunk-oriented modulator and symbol packer. Encoder DSP state must persist across chunk boundaries.
-- **Container:** versioned header, metadata records, payload integrity checks, and optional embedded artwork/lyrics.
-- **Decoder:** independently versioned reconstruction path. Legacy BDS1 decoding remains separate.
-- **Browser layer:** UI, file access, workers, WASM calls, buffering, seeking, and AudioWorklet integration.
+- **Input adapters:** parse PCM/DSD formats and report source format, rate, bit depth, channel layout, and metadata.
+- **DSD converter:** converts DSD bitstreams to agreed PCM target rates and records conversion provenance.
+- **Profile selector:** selects OSR32 or OSR64 based on source type, effective PCM rate, and user choice in the overlap.
+- **Encoder:** stateful FIR, modulator, and symbol packer. DSP state persists across internal processing chunks.
+- **Container:** existing BDS1 v1 header, JSON metadata, contiguous Radix-3 payload, payload CRC32, and .bds extension. No BDSN or new container is introduced.
+- **Decoder:** reads BDS1 v1 and reconstructs PCM using the matching profile-specific decoder.
+- **Browser layer:** file access, workers, bounded buffering, WebAssembly, AudioWorklet, and playback.
 
 ## Profile selection
 
-| Input after decoding/conversion | Selected profile |
+| Input after decoding/conversion | Profile |
 |---|---|
 | Ordinary PCM 44,100–96,000 Hz | BDS4 or BDS8 (user-selectable) |
 | Ordinary PCM below 44,100 Hz | BDS8 / OSR64 |
 | Ordinary PCM above 96,000 Hz | BDS8 / OSR64 |
 | Any DSD/DSF source converted to PCM | BDS8 / OSR64 |
 
-Bit depth is preserved for ordinary PCM where the decoder and container support it. Profile selection is based on the PCM sample rate and source class, not on an assumed 48 kHz processing constant.
+The BDS1 header's sample_rate is the PCM rate entering the encoder, bit_depth is its PCM precision, and OSR identifies the profile. Original source format/rate/depth and DSD conversion details remain in JSON metadata. Ordinary PCM is not silently resampled.
 
 ## Processing and performance
 
@@ -53,24 +54,25 @@ The modulator symbol rate is:
 
 `symbol_rate = pcm_sample_rate × OSR`
 
-Examples:
-- 48 kHz × 32 = 1.536 MHz per channel.
-- 192 kHz × 64 = 12.288 MHz per channel.
-- 1.536 MHz × 64 = 98.304 MHz per channel.
+Examples per channel:
+- 48 kHz × 32 = 1.536 MHz (BDS4).
+- 48 kHz × 64 = 3.072 MHz (BDS8).
+- 192 kHz × 64 = 12.288 MHz (BDS8).
+- 1.536 MHz × 64 = 98.304 MHz (BDS8, DSD512-derived).
 
-The highest DSD-derived target therefore creates a substantial computational workload. Do not promise real-time encoding or playback at every rate before profiling. Prefer SIMD-friendly Rust kernels, bounded worker queues, chunked processing, and explicit backpressure.
+Do not promise real-time encoding or playback at every rate before profiling.
 
 ## Memory and streaming
 
-- Do not require whole-file PCM and whole-file BDS payloads to coexist in memory.
-- Provide stateful encoder/decoder contexts that accept and return bounded chunks.
-- Preserve filter/modulator state between chunks.
-- Make seeking behavior explicit: either restore a validated state checkpoint or decode from a known reset point.
-- Validate integer overflow, allocation sizes, pointer ranges, and WASM memory growth.
+- The final BDS1 payload is contiguous; there are no file-level audio chunks or seek index.
+- Internal processing may use bounded blocks while preserving FIR/modulator state.
+- Stream the packed payload to a seekable temporary/output file and patch the existing 44-byte header with final payload size and CRC32.
+- A BDS1 reader may incrementally consume the payload and verify CRC32 at the end.
+- Random access requires a separate future state/checkpoint design; do not add an index to the container.
 
 ## Compatibility
 
-- Treat BDS1 and BDS-Next as distinct container versions.
-- Do not change the legacy decoder while implementing BDS-Next.
-- Add explicit format/version detection before dispatching to a decoder.
-- Maintain golden fixtures for each supported profile and container version.
+- Preserve BDS1 v1 and the .bds extension.
+- BDS4 uses OSR32; BDS8 uses OSR64 in the existing header field.
+- Older readers that only accept OSR32 cannot decode BDS8 until updated, but BDS4 files remain in the established layout.
+- Keep golden fixtures from the legacy BDS v5.2/v5.3 family and add BDS-Next OSR64 fixtures.
