@@ -558,6 +558,23 @@ mod tests {
     }
 
     #[test]
+    fn invalid_stereo_pcm_block_does_not_advance_either_channel() {
+        let mut tested = StereoDsp::new(Profile::Bds4, 44_100, None, None).unwrap();
+        let mut control = StereoDsp::new(Profile::Bds4, 44_100, None, None).unwrap();
+        tested.process(&[0.1], &[0.2]).unwrap();
+        control.process(&[0.1], &[0.2]).unwrap();
+        assert_eq!(
+            tested.process(&[0.3, f64::NAN], &[0.4, 0.5]),
+            Err(DspError::NonFiniteInput),
+        );
+        let actual = tested.process(&[0.25], &[-0.15]).unwrap();
+        let expected = control.process(&[0.25], &[-0.15]).unwrap();
+        assert_eq!(actual.interleaved_symbols, expected.interleaved_symbols);
+        assert_eq!(actual.left_pcm, expected.left_pcm);
+        assert_eq!(actual.right_pcm, expected.right_pcm);
+    }
+
+    #[test]
     fn near_full_scale_pcm_step_is_handled_without_nonfinite_output() {
         let mut dsp = StereoDsp::new(Profile::Bds4, 44_100, None, None).unwrap();
         let left = vec![0.999; 256];
