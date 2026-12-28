@@ -28,6 +28,11 @@ class AdaptiveBandwidthTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             design_interpolator_for_rate(32,44100,source_cutoff_hz=24000)
 
+    def test_sub_44100_rates_use_reasonable_relative_transition(self):
+        c=design_interpolator_for_rate(64,40000)
+        self.assertAlmostEqual(c.source_cutoff_hz,18000.0)
+        self.assertAlmostEqual(c.transition_hz,2000.0)
+
     def test_44100_hz_retains_20khz_passband(self):
         c=design_interpolator_for_rate(32,44100)
         self.assertAlmostEqual(c.source_cutoff_hz,20000.0)
