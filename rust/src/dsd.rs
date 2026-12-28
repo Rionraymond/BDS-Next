@@ -717,10 +717,9 @@ mod tests {
         ).unwrap();
         assert_eq!(aligned.len(), expected);
         assert!(aligned.iter().all(|v| v.is_finite()));
-        // A finite constant stream starts with a real zero-to-one transition;
-        // the symmetric low-pass has a legitimate edge transient. Its settled
-        // tail must converge to unity after delay compensation.
-        for sample in &aligned[aligned.len() - 16..] {
+        // A finite constant stream has legitimate start/end transients from
+        // zero extension. Its interior must converge to unity after alignment.
+        for sample in &aligned[100..aligned.len() - 100] {
             assert!((*sample - 1.0).abs() < 1e-5);
         }
     }
