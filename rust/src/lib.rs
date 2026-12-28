@@ -85,9 +85,9 @@ fn validate_payload(payload:&[u8],symbol_count:u64)->Result<(),Error>{
 
 fn validate_metadata(header:&Header,metadata:&Value)->Result<(),Error>{
     if !metadata.is_object(){return Err(Error::Invalid("BDS1 metadata must be a JSON object"));}
-    if let Some(osr)=metadata.get("osr").and_then(Value::as_u64){if osr!=header.osr as u64{return Err(Error::Invalid("BDS1 metadata OSR does not match header"));}}
-    if let Some(profile)=metadata.get("profile").and_then(Value::as_str){let expected=match header.profile(){Profile::Bds4=>"BDS4",Profile::Bds8=>"BDS8"};if profile!=expected{return Err(Error::Invalid("BDS1 metadata profile does not match header"));}}
-    if let Some(codec)=metadata.get("codec").and_then(Value::as_str){if codec!="BDS"{return Err(Error::Invalid("BDS1 metadata codec identity"));}}
+    if let Some(value)=metadata.get("osr"){if value.as_u64()!=Some(header.osr as u64){return Err(Error::Invalid("BDS1 metadata OSR does not match header"));}}
+    if let Some(value)=metadata.get("profile"){let expected=match header.profile(){Profile::Bds4=>"BDS4",Profile::Bds8=>"BDS8"};if value.as_str()!=Some(expected){return Err(Error::Invalid("BDS1 metadata profile does not match header"));}}
+    if let Some(value)=metadata.get("codec"){if value.as_str()!=Some("BDS"){return Err(Error::Invalid("BDS1 metadata codec identity"));}}
     Ok(())
 }
 
