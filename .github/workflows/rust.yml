@@ -44,6 +44,9 @@ jobs:
       - name: Build browser application
         working-directory: web
         run: npm install --no-audit --no-fund && npm run build
+      - name: Run browser WAV parser tests
+        working-directory: web
+        run: npm test
       - name: Run WebAssembly BDS1 smoke test
         working-directory: web
         run: node test/wasm-smoke.mjs
