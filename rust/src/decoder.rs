@@ -489,9 +489,6 @@ mod tests {
         let metadata_size = u32::from_le_bytes(bytes[40..44].try_into().unwrap()) as usize;
         let metadata_start = crate::HEADER_SIZE;
         let payload_start = metadata_start + metadata_size;
-        let mut decoder = BdsBlockDecoder::new(
-            &bytes[..crate::HEADER_SIZE], &bytes[metadata_start..payload_start],
-        ).unwrap();
         let mut bad_header = bytes[..crate::HEADER_SIZE].to_vec();
         bad_header[36] ^= 1;
         let mut decoder = BdsBlockDecoder::new(
@@ -504,6 +501,14 @@ mod tests {
             decoder.finish(),
             Err(DecoderError::Container(ContainerError::Checksum(_)))
         ));
+
+        let mut short_decoder = BdsBlockDecoder::new(
+            &bytes[..crate::HEADER_SIZE], &bytes[metadata_start..payload_start],
+        ).unwrap();
+        for chunk in bytes[payload_start..bytes.len() - 1].chunks(31) {
+            short_decoder.process_payload_chunk(chunk).unwrap();
+        }
+        assert_eq!(short_decoder.finish(), Err(DecoderError::PayloadSizeMismatch));
     }
 
 }
