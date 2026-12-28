@@ -4,6 +4,7 @@ import argparse
 import json
 import math
 from end_to_end_reference import StereoEndToEndReference
+from modulator_candidate import BDS8_EF2_LEAK_099
 
 def _rms(values):
     if not values:
@@ -32,15 +33,20 @@ def _run(pipeline, left, right, chunk_sizes=None):
     out_l.extend(tail.left_pcm); out_r.extend(tail.right_pcm)
     return tuple(out_l), tuple(out_r)
 
-def run_case(profile, rate, frames=512, warmup=512):
+def run_case(profile, rate, frames=512, warmup=512, config_override=None):
     left = _signal(frames, warmup, rate, 0.12, 17, 0.13)
     right = _signal(frames, warmup, rate, 0.12, 31, 0.71)
     total = len(left)
-    ref_l, ref_r = _run(StereoEndToEndReference(profile, rate), left, right)
-    lo_l, lo_r = _run(StereoEndToEndReference(profile, rate), left, (0.0,) * total)
-    ro_l, ro_r = _run(StereoEndToEndReference(profile, rate), (0.0,) * total, right)
-    sw_r, sw_l = _run(StereoEndToEndReference(profile, rate), right, left)
-    ch_l, ch_r = _run(StereoEndToEndReference(profile, rate), left, right, (1, 17, 64, 129, 257))
+    reference_pipeline = StereoEndToEndReference(profile, rate, config_override=config_override)
+    ref_l, ref_r = _run(reference_pipeline, left, right)
+    lo_l, lo_r = _run(StereoEndToEndReference(profile, rate, config_override=config_override),
+                      left, (0.0,) * total)
+    ro_l, ro_r = _run(StereoEndToEndReference(profile, rate, config_override=config_override),
+                      (0.0,) * total, right)
+    sw_r, sw_l = _run(StereoEndToEndReference(profile, rate, config_override=config_override),
+                      right, left)
+    ch_l, ch_r = _run(StereoEndToEndReference(profile, rate, config_override=config_override),
+                      left, right, (1, 17, 64, 129, 257))
     left_rms = _rms(ref_l[warmup:warmup + frames])
     right_rms = _rms(ref_r[warmup:warmup + frames])
     balance = 20 * math.log10(max(left_rms, 1e-300) / max(right_rms, 1e-300))
@@ -53,7 +59,9 @@ def run_case(profile, rate, frames=512, warmup=512):
     chunk_error = max(max(abs(a-b) for a,b in zip(ref_l, ch_l)),
                       max(abs(a-b) for a,b in zip(ref_r, ch_r)))
     return {
-        "profile": profile, "sample_rate_hz": rate,
+        "profile": profile,
+        "candidate": config_override.name if config_override else "profile-default",
+        "sample_rate_hz": rate,
         "analysis_frames": frames, "warmup_frames": warmup,
         "left_rms": left_rms, "right_rms": right_rms,
         "channel_balance_db": balance,
@@ -63,12 +71,18 @@ def run_case(profile, rate, frames=512, warmup=512):
         "right_to_left_crosstalk_exact_zero": cross_r == 0.0,
         "max_channel_swap_error": swap_error,
         "max_chunk_continuity_error": chunk_error,
-        "all_finite": all(math.isfinite(v) for v in ref_l + ref_r + lo_l + lo_r + ro_l + ro_r),
+        "overload_count_left": reference_pipeline.encoder.left.modulator.overload_count,
+        "overload_count_right": reference_pipeline.encoder.right.modulator.overload_count,
+        "all_finite": all(math.isfinite(v) for v in
+                          ref_l + ref_r + lo_l + lo_r + ro_l + ro_r + sw_l + sw_r + ch_l + ch_r),
     }
 
 def run_matrix(frames=512, warmup=512):
-    cases = [run_case(profile, rate, frames, warmup)
-             for profile, rate in (("BDS4", 44_100), ("BDS8", 48_000))]
+    cases = [
+        run_case("BDS4", 44_100, frames, warmup),
+        run_case("BDS8", 48_000, frames, warmup),
+        run_case("BDS8", 48_000, frames, warmup, BDS8_EF2_LEAK_099),
+    ]
     return {"status":"experimental_stereo_integrity_matrix",
             "warning":"Synthetic reference diagnostic; not an independent hardware or listening validation.",
             "case_count":len(cases),"cases":cases}
