@@ -132,3 +132,5 @@ After each completed roadmap step, update this file with date, commit, implement
 - Added deterministic regression coverage for symbol alphabet, DC mean tracking, selected tones/composite/impulse stimuli, invalid inputs, and explicit full-scale overload reporting.
 - Important boundary: this candidate receives already-high-rate samples. Its current test helper uses zero-order hold only as an isolated quantizer stimulus; it is not connected to the FIR interpolator, BDSN writer, or decoder. No end-to-end fidelity or noise-shaping claim is established.
 - Candidate coefficients are exploratory and not approved. Further work must measure in-band PSD, idle tones, long-duration stability, amplitude/phase sweeps, and behavior driven by the actual profile-specific interpolators before any production port.
+
+- Follow-up hardening: added a persistent `TernaryModulator` context so loop-filter state survives chunk boundaries; added a true contiguous-versus-three-chunk symbol and state-diagnostic equivalence test. This remains a single-stream reference context; stereo channel orchestration and reset/checkpoint semantics still need dedicated integration tests.
