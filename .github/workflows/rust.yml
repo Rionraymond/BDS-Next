@@ -5,6 +5,7 @@ on:
     paths:
       - "rust/**"
       - "tools/**"
+      - "web/**"
       - ".github/workflows/rust.yml"
   pull_request:
     paths:
@@ -34,6 +35,11 @@ jobs:
         run: rustup target add wasm32-unknown-unknown
       - name: Check WebAssembly build
         run: cargo check --target wasm32-unknown-unknown
+      - name: Install wasm-pack
+        run: cargo install wasm-pack --locked
+      - name: Build browser application
+        working-directory: web
+        run: npm install --no-audit --no-fund && npm run build
       - name: Test deterministic DSP stimulus generators
         run: python3 -m unittest discover -s ../tools -p 'test_*.py' -v
       - name: Run reference DSP baseline matrix

@@ -46,7 +46,9 @@ async function inspectWav(file) {
   const bytesPerSample = format.bitDepth / 8;
   if (format.blockAlign !== bytesPerSample * 2) throw new Error("Unexpected WAV block alignment.");
   if (data.size % format.blockAlign !== 0) throw new Error("WAV data size is not frame-aligned.");
-  return { ...format, ...data, frameCount: data.size / format.blockAlign };
+  const frameCount = data.size / format.blockAlign;
+  if (frameCount < 1) throw new Error("WAV data chunk is empty.");
+  return { ...format, ...data, frameCount };
 }
 
 function decodePcmChunk(buffer, bitDepth, frames) {
