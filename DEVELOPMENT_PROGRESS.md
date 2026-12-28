@@ -328,3 +328,12 @@ After each completed roadmap step, update this file with date, commit, implement
 - Rust formatting, Rust tests, Clippy, all 84 Python tests, the deterministic reference matrix, coherent-tone measurements, modulator stability/intermodulation/PSD matrices, and the 40-case reconstructed-PCM matrix passed.
 - The new fractional-delay helper passed its coherent-tone compensation test and exact integer/zero-delay path tests in this run. A separate follow-up run #160 adds explicit BDS4/BDS8 end-to-end delay-component recomposition coverage and is still running.
 - Run #158 had caught a test-only exact-float-equality issue in the zero-delay path; the helper was corrected to use a direct bit-exact sample shift for integer delays. No codec DSP coefficients or BDS1 container behavior changed.
+
+
+### Reconstruction decimation alias-rejection characterization added (2026-12-28)
+- Added `tools/measure_alias_rejection.py` to evaluate the actual reconstruction FIR response at all distinct high-rate image frequencies that fold onto selected output-band tones after OSR 32/64 decimation.
+- The matrix covers five output-Nyquist-relative tone positions for BDS4/44.1 kHz and BDS8/48 kHz. It reports first-image and worst-image rejection relative to the desired baseband response.
+- Added unit tests for the frequency-response calculation, image-frequency enumeration, invalid inputs, and finite measurements for both profiles.
+- Added `docs/ALIAS_REJECTION.md` and a GitHub Actions measurement step. This is a filter-only linear-response characterization; it does not include modulator noise or establish end-to-end audible quality. No arbitrary acceptance threshold was introduced.
+- GitHub Actions run #160 (`52290620116`, commit `ef514bb8684d96dca83f77d6691f67969262e6c1`) completed successfully before this stage began. It validated the explicit BDS4/BDS8 delay-component recomposition test and the existing 84-test suite.
+- Next: inspect measured alias rejection, then add transient/impulse and chirp-response checks. Long-duration stability and coordinated finite-stream end-to-end draining/alignment remain later validation items.
