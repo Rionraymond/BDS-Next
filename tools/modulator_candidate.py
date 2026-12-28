@@ -24,6 +24,10 @@ BDS8_CANDIDATE = ModulatorConfig("BDS8-EF2-B", 64, 1.875, -0.875)
 BDS4_EF1_CANDIDATE = ModulatorConfig("BDS4-EF1-X", 32, 1.0, 0.0)
 BDS8_EF1_CANDIDATE = ModulatorConfig("BDS8-EF1-X", 64, 1.0, 0.0)
 
+# Raw-symbol screening found better BDS8 low-level tracking with a leaky pole at 0.99.
+# This remains experimental until reconstructed-PCM and broadband validation pass.
+BDS8_EF2_LEAK_099 = ModulatorConfig("BDS8-EF2-B-I1-L0.990", 64, 1.99, -0.99)
+
 @dataclass(frozen=True)
 class ModulatorResult:
     symbols: tuple[int, ...]

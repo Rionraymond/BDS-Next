@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 import measure_topology_comparison as topology
 from modulator_candidate import (BDS4_CANDIDATE,BDS8_CANDIDATE,
-    BDS4_EF1_CANDIDATE,BDS8_EF1_CANDIDATE,TernaryModulator)
+    BDS4_EF1_CANDIDATE,BDS8_EF1_CANDIDATE,BDS8_EF2_LEAK_099,TernaryModulator)
 from measure_topology_comparison import run_matrix
 from stereo_pipeline_reference import StereoReferencePipeline
 
@@ -15,6 +15,8 @@ class TopologyComparisonTests(unittest.TestCase):
                           BDS4_EF1_CANDIDATE.feedback_2),(32,1.0,0.0))
         self.assertEqual((BDS8_EF1_CANDIDATE.osr,BDS8_EF1_CANDIDATE.feedback_1,
                           BDS8_EF1_CANDIDATE.feedback_2),(64,1.0,0.0))
+        self.assertEqual((BDS8_EF2_LEAK_099.osr,BDS8_EF2_LEAK_099.feedback_1,
+                          BDS8_EF2_LEAK_099.feedback_2),(64,1.99,-0.99))
     def test_first_order_tracks_small_dc_without_overload(self):
         for config in (BDS4_EF1_CANDIDATE,BDS8_EF1_CANDIDATE):
             result=TernaryModulator(config).process((0.001,)*32768)
@@ -43,11 +45,11 @@ class TopologyComparisonTests(unittest.TestCase):
                     "overload_count_right": 0}
         with patch.object(topology, "run_case", side_effect=fake_case):
             report=run_matrix(256,32)
-        self.assertEqual(report["case_count"],192)
+        self.assertEqual(report["case_count"],240)
         self.assertEqual(len(report["left_phase_radians"]),4)
-        self.assertEqual(len(report["group_summaries"]),4)
+        self.assertEqual(len(report["group_summaries"]),5)
         for case in report["cases"]:
-            self.assertTrue(case["candidate"].endswith(("-A", "-B", "-X")))
+            self.assertTrue(case["candidate"].endswith(("-A", "-B", "-X", "-L0.990")))
             self.assertTrue(any(math.isclose(case["left_phase_rad"], phase)
                                 for phase in report["left_phase_radians"]))
             for channel_name, valid_key in (("left", "left_tracking_valid"),
