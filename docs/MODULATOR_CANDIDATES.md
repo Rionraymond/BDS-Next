@@ -11,9 +11,9 @@ high-rate normalized stream. The current test helper repeats PCM samples
 production interpolation path and cannot validate audio-band fidelity.
 
 The output alphabet is exactly {-1, 0, +1}. Each channel must eventually own
-independent state. This Python prototype currently processes one stream per
-call and returns diagnostic state peaks, overload events, input-above-0.95
-counts, and symbol distribution. It does not pack symbols, write BDSN, or
+independent state. The Python prototype exposes a persistent per-channel context. Its loop-filter
+state survives calls/chunk boundaries; peak-state and overload diagnostics are
+cumulative, while symbol distributions describe each returned chunk. It does not pack symbols, write BDSN, or
 reconstruct audio.
 
 ## Candidate topologies
@@ -63,7 +63,8 @@ The current model does **not** yet establish:
    bandwidth and window normalization; compare against first-order and
    alternative second-order candidates.
 4. Validate overload recovery, stereo isolation, anti-phase input, and chunk
-   continuity with persistent per-channel state.
+   continuity with persistent per-channel state (basic chunk/contiguous equality
+   is now covered by regression tests).
 5. Add a matching reconstruction/decimation path and measure the complete
    encoder-decoder response, including 20 kHz at 44.1 kHz.
 6. Only then consider porting a selected design to Rust. Do not freeze these
