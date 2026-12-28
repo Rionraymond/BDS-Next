@@ -2,7 +2,7 @@
 
 BDS-Next is the next-generation implementation of the experimental BDS audio format and codec. The project is being designed around a Rust core, WebAssembly delivery, and a browser-based interface.
 
-> **Status: container specification frozen; implementation and DSP validation pending.** No encoder profile, DSD conversion path, or decoder is considered production-ready until it has passed documented numerical, compatibility, and listening tests.
+> **Status: BDSN v1.0 container specification frozen; initial Rust parser implemented and CI-validated.** Container writing, encoding, DSD conversion, and decoder DSP remain under development and are not production-ready.
 
 ## Core design
 
@@ -16,7 +16,7 @@ BDS-Next is the next-generation implementation of the experimental BDS audio for
 
 ## Container v1
 
-The BDSN Container v1.0 binary layout is specified and frozen for implementation:
+The BDSN Container v1.0 binary layout is specified:
 - 160-byte little-endian file header;
 - typed, length-delimited metadata records;
 - independently checksummed ternary-symbol audio chunks;
@@ -24,6 +24,19 @@ The BDSN Container v1.0 binary layout is specified and frozen for implementation
 - explicit source/encoded rates, profile, channel layout, and conversion provenance.
 
 See [docs/BDSN_CONTAINER_V1.md](docs/BDSN_CONTAINER_V1.md) and [docs/FORMAT_SPEC.md](docs/FORMAT_SPEC.md).
+
+## Rust core status
+
+The initial `rust/` crate now contains:
+- BDSN v1 header validation and CRC-32/ISO-HDLC;
+- bounded metadata-record parsing and validation;
+- chunk framing, payload-length, ternary-range, padding, and CRC validation;
+- BDIX index validation against parsed chunk offsets;
+- a minimal valid-container fixture and corruption test.
+
+The parser borrows audio payload slices rather than copying the full encoded stream. It is an initial structural parser, not yet a complete semantic validator for every metadata resource. The writer, streaming I/O API, and WebAssembly bindings are still pending.
+
+GitHub Actions currently runs formatting, tests, and Clippy for the Rust crate. Passing these checks validates the current test suite only; it does not certify encoder/decoder audio fidelity.
 
 ## DSD conversion targets
 
@@ -39,9 +52,9 @@ The DSD conversion target is a design requirement, not a claim that the conversi
 ## Repository layout
 
 - `docs/` — format, DSP, encoder, and architecture specifications.
-- `rust/` — Rust implementation workspace (to be added after the specifications stabilize).
-- `web/` — browser application, workers, and audio integration.
-- `tests/` — automated tests and conformance fixtures.
+- `rust/` — Rust container parser core and tests.
+- `web/` — planned browser application, workers, and audio integration.
+- `tests/` — future cross-implementation conformance fixtures.
 - `fixtures/` — small, redistributable test inputs and expected outputs.
 
 ## Development principles
