@@ -1,19 +1,42 @@
 # BDS-Next DSP Requirements
 
-**Status:** design and validation checklist. Filter coefficients and modulator topology are intentionally not frozen here.
+**Status:** design and validation checklist. No encoder profile is yet validated.
 
-## 1. Rate model
+## 1. Profile and rate model
 
 The encoder operates on PCM frames. For a given profile:
 
 `symbol_rate = pcm_sample_rate × OSR`
 
-- BDS4 uses OSR32 for ordinary PCM below 192 kHz.
-- BDS8 uses OSR64 for ordinary PCM at or above 192 kHz and for all DSD-derived PCM.
+| Profile | OSR | Ordinary PCM support |
+|---|---:|---|
+| BDS4 | 32× | 44,100–96,000 Hz inclusive |
+| BDS8 | 64× | Any non-zero PCM sample rate, subject to separately measured implementation limits |
 
-All rate calculations must use checked wide-integer arithmetic. The implementation must reject values that exceed validated DSP, container, or runtime limits rather than overflow.
+The profiles intentionally overlap from 44.1 to 96 kHz. Both must be selectable in that range. BDS8 is also mandatory for all DSD/DSF-derived PCM and ordinary PCM above 96 kHz. Do not infer profile solely from sample rate inside the overlap.
 
-## 2. DSD-to-PCM conversion
+Examples, per channel:
+- 44.1 kHz × 32 = 1.4112 MHz (BDS4)
+- 48 kHz × 32 = 1.536 MHz (BDS4)
+- 48 kHz × 64 = 3.072 MHz (BDS8)
+- 96 kHz × 32 = 3.072 MHz (BDS4)
+- 96 kHz × 64 = 6.144 MHz (BDS8)
+- 192 kHz × 64 = 12.288 MHz (BDS8)
+- 1.536 MHz × 64 = 98.304 MHz (BDS8, DSD512-derived)
+
+All rate calculations must use checked wide-integer arithmetic. The format has no universal 192 kHz ceiling, but implementations must report measured DSP/runtime limits and reject unsupported workloads rather than overflow or silently resample.
+
+## 2. PCM input and numerical handling
+
+- Preserve ordinary PCM's native sample rate and source bit depth.
+- Keep source rate/depth distinct from encoded PCM rate/depth.
+- Do not silently upsample ordinary PCM.
+- Convert integer and IEEE-float PCM to a documented normalized internal representation.
+- Define NaN/Infinity handling for float input, clipping, headroom, DC handling, and quantizer input scaling explicitly.
+- Maintain independent channel state and deterministic channel/frame/phase ordering.
+- Use checked arithmetic for frame counts, symbol counts, payload sizes, and offsets.
+
+## 3. DSD-to-PCM conversion
 
 Required targets:
 - DSD64 → 192 kHz
@@ -21,22 +44,19 @@ Required targets:
 - DSD256 → 768 kHz
 - DSD512 → 1.536 MHz
 
-The nominal conversion ratio for each standard pair is 10/147. A rational resampler must be designed around that ratio and the actual input clock.
+The nominal conversion ratio for each standard pair is 10/147. A rational resampler must be designed around that ratio and the actual input clock. DSD must never be reinterpreted directly as PCM.
 
 Required measurements:
 - passband edge and ripple;
 - transition-band width;
-- stopband attenuation;
-- alias rejection;
-- ultrasonic DSD noise attenuation;
+- stopband attenuation and alias rejection;
+- ultrasonic DSD-noise attenuation;
 - impulse response and pre/post-ringing;
 - DC offset and drift;
 - peak level, headroom, and clipping;
-- behavior across silence, tones, sweeps, and full-scale material.
+- behavior across silence, tones, sweeps, impulses, and full-scale material.
 
-DSD noise shaping can place substantial energy above the audible band. The converter must attenuate this safely before it reaches later stages; simply reinterpreting DSD bits as PCM is invalid.
-
-## 3. OSR32 and OSR64 are separate validation targets
+## 4. Independent profile validation
 
 OSR64 is not assumed to be a simple multiplier change to an OSR32 implementation. Each profile needs a validated combination of:
 - interpolation/oversampling filter;
@@ -45,25 +65,24 @@ OSR64 is not assumed to be a simple multiplier change to an OSR32 implementation
 - overload handling;
 - reconstruction/decoder filter.
 
-Stability and spectral behavior must be checked over the full supported input-rate range. Coefficients designed for 48 kHz must not be reused at other rates without a documented normalized-frequency analysis.
+Coefficients designed for one PCM rate must not be reused at another rate without normalized-frequency analysis and evidence. Check stability and spectral behavior at the profile's lowest, highest, and intermediate supported rates. BDS8 low-rate support is a real separate target, not merely a header acceptance rule.
 
-## 4. Quality metrics
+## 5. Quality metrics
 
 Report at minimum:
 - peak and true-peak estimate where applicable;
 - RMS level and DC offset;
 - clipping/overload count;
-- frequency response;
-- passband ripple;
+- frequency response and passband ripple;
 - noise floor and in-band noise;
 - THD+N for suitable test signals;
 - channel crosstalk and stereo balance;
-- null/residual analysis against a reference path.
+- null/residual analysis against the reference path.
 
-Measurements must state signal bandwidth, weighting, window, FFT size, sample rate, and test conditions. Listening tests complement objective measurements; neither substitutes for the other.
+Measurements must state bandwidth, weighting, window, FFT size, sample rate, and test conditions. Listening tests complement objective measurements; neither substitutes for the other.
 
-## 5. Playback considerations
+## 6. Playback and performance
 
-Codec sample-rate support is separate from browser/device output support. Browser AudioContext and output hardware may resample or reject high rates. The application must report the actual playback path and must not imply bit-perfect output without verifying it.
+Codec sample-rate support is separate from browser/device output support. Browser AudioContext and output hardware may resample or reject high rates. Report the actual playback path; do not imply bit-perfect output without verification.
 
-For high symbol rates, use bounded worker queues, chunking, and performance profiling. Real-time performance is a measured capability, not a design assumption.
+Use bounded worker queues and chunking. Benchmark encode/decode throughput, peak memory, and latency per profile/rate/channel count. Real-time performance is a measured capability, not a design assumption.
