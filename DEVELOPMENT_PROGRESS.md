@@ -114,3 +114,22 @@
 
 - CI run #363 completed successfully across the full 40-step workflow after the adaptive-transition metric-schema fix. Rust tests/Clippy, WebAssembly build and smoke tests, browser parser/output tests, independent BDS1 validation, and the full diagnostic campaign all passed on that revision.
 - Experimental safe SIMD FIR work is now under separate validation: reconstruction uses portable wide::f64x4 dot products; encoder interpolation has a second path that vectorizes multiplies while preserving scalar accumulation order bit-for-bit. CI and throughput benchmarks are pending for these optimization commits; no speedup is claimed yet.
+
+## Execution update — 2026-12-29
+
+- Verified the latest main-branch revision: `0c27db459bc77dad70cfc47b4cc570601261ff21`.
+- GitHub Actions Rust CI run **#379** completed successfully on that exact revision. All 40 substantive workflow steps passed: Rust formatting/tests/Clippy, wasm32 compilation, Vite production build, browser parser and playback tests, WASM encoder/decoder smoke tests, independent Python BDS1 validation, DSP diagnostic matrices, stereo/headroom/alias/transient/stability checks, and Rust encoder/decoder/DSD benchmarks.
+- The workflow uploaded a production browser artifact. Its current nested-ZIP packaging requires two extraction steps; the workflow is being simplified so the next artifact contains the deployable `dist/` files directly.
+- Browser functionality now includes stereo PCM WAV and DSF-to-BDS8 encoding, BDS1-to-WAV decoding, and AudioWorklet playback for stored rates from 8–192 kHz when the browser can create an AudioContext at the exact rate. Playback verifies the complete payload CRC before starting and uses a two-second prebuffer. Browser output is not device-level bit-perfect.
+- The format remains BDS1 v1, 44-byte header, contiguous radix-3 payload, CRC32, and `.bds`; no `.bdsn` or container-version change.
+
+### Remaining release blockers
+
+1. No BDS4/BDS8 DSP profile is production-approved. The automated synthetic matrices pass their invariants, but the reconstructed-PCM residual/low-level behavior still does not establish transparent high-resolution audio.
+2. Real music validation and independent listening/measurement comparison are still required; no representative user audio has been qualified in this run.
+3. DFF/DSDIFF and FLAC input are not implemented. DSD/DSF conversion is experimental and needs further transparency qualification.
+4. High-rate throughput remains below real time in some paths, notably BDS8 at 192 kHz and DSD512. Optimize without changing source-rate/profile rules.
+5. Cross-browser File System Access API/OPFS, long-file memory, cancellation/error cleanup, and playback behavior need real-browser stress testing.
+6. The release package is a static browser site; it still needs deployment/host verification and a documented browser compatibility matrix.
+
+**Release decision:** automated CI is green and a runnable browser build exists, but BDS-Next remains experimental. Do not label the codec lossless, transparent, bit-perfect, or production-ready.
