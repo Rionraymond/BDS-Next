@@ -70,3 +70,10 @@
 - Successful compilation, container parsing, and CRC validation do not prove audio transparency or bit-perfect playback.
 
 - Corrected finite-file interpolation timing in the production Rust encoder: startup FIR delay is removed, the matching tail is appended, and exact BDS1 symbol geometry is retained. Buffered and streaming paths share the same drain; the WASM worker drains before final statistics and writes those bounded bytes to the selected file/OPFS spool.
+
+
+## Latest measured performance (2026-12-28)
+
+- Production symbol-only BDS1 streaming encoder: 5.48× real time at BDS4/44.1 kHz; 2.68× at BDS8/48 kHz; 0.683× at BDS8/192 kHz; 0.0859× at BDS8/1.536 MHz.
+- Raw 10/147 DSD resampler after mirrored-ring optimization: 18.05–18.55 Mbit/s; DSD64 6.40×, DSD128 3.20×, DSD256 1.64×, DSD512 0.822× real time.
+- High-rate BDS8 and DSD512 remain performance bottlenecks. Keep native sample rates and profile requirements; optimize the implementation rather than silently resampling or changing the format.

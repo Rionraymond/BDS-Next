@@ -92,3 +92,27 @@ This primitive is not connected to the FIR interpolation/reconstruction chain an
 ## Release decision
 
 **Not production-approved.** Keep BDS4-EF2-A and BDS8-EF2-B as research baselines only. Reject both EF1 alternatives. Prioritize low-level noise-shaping and BDS8 tracking improvements before expanding into a full browser encoder.
+
+
+## New findings after the initial snapshot
+
+### Adaptive BDS8 feedback screening
+
+The 288-case reconstructed-PCM comparison evaluated six candidates. The adaptive BDS8 candidate (low-level pole 0.990, smoothly returning to baseline pole 0.875 between 0.01 and 0.10 FS) tracked all 48/48 cases on both channels, matching the fixed-leak candidate's low-level metrics:
+
+| Input peak | Both-channel tracking | Median THD+N L/R |
+|---:|---:|---:|
+| 0.0003 FS | 12/12 | −11.24 / −7.16 dB |
+| 0.001 FS | 12/12 | −14.81 / −18.76 dB |
+| 0.003 FS | 12/12 | −29.16 / −32.98 dB |
+| 0.01 FS | 12/12 | −41.34 / −46.72 dB |
+
+The fixed-leak candidate worsened the near-full-scale step test (258 left-channel overload events and peak estimate 1.005, versus baseline 54 and 0.987). The adaptive candidate returned to baseline-like behavior: 53 overload events and peak estimate 0.987. This is a promising research candidate, not a production default. Its mid-level transition matrix and independent broadband/headroom tests are still being completed. Low-level THD+N remains far from a high-resolution target.
+
+### Rust performance
+
+The symbol-only production BDS1 writer skips diagnostic PCM reconstruction and is substantially faster than the full reference DSP path. The DSD resampler's mirrored-ring optimization is verified against a direct ring-buffer reference. Measured throughput and remaining high-rate limitations are recorded in [ENCODER_BENCHMARK.md](ENCODER_BENCHMARK.md) and [DSD_BENCHMARK.md](DSD_BENCHMARK.md).
+
+### Finite-file timing
+
+The production Rust interpolator now aligns its FIR group delay to whole PCM frames, discards startup symbols, and appends the matching FIR tail so the stored payload contains exactly the declared number of symbols. The existing BDS1 header and .bds extension are unchanged. An optional JSON latency metadata object records the interpolation advance and residual delay.
