@@ -278,6 +278,71 @@ impl DsdToPcm {
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct StereoDsdPcmBlock {
+    pub left: Vec<f64>,
+    pub right: Vec<f64>,
+    pub input_bits_processed_per_channel: u64,
+}
+
+#[derive(Debug, Clone)]
+pub struct StereoDsdToPcm {
+    pub left: DsdToPcm,
+    pub right: DsdToPcm,
+}
+impl StereoDsdToPcm {
+    pub fn new(
+        native_rate_hz: u32,
+        passband_edge_hz: f64,
+        stopband_edge_hz: f64,
+        attenuation_db: f64,
+    ) -> Result<Self, DsdError> {
+        Ok(Self {
+            left: DsdToPcm::new(native_rate_hz, passband_edge_hz, stopband_edge_hz, attenuation_db)?,
+            right: DsdToPcm::new(native_rate_hz, passband_edge_hz, stopband_edge_hz, attenuation_db)?,
+        })
+    }
+    pub fn default_for_rate(native_rate_hz: u32) -> Result<Self, DsdError> {
+        let rate = dsd_rate_mapping(native_rate_hz)?;
+        Self::new(native_rate_hz, rate.pcm_rate_hz as f64 * 0.40,
+            rate.pcm_rate_hz as f64 * 0.50, 80.0)
+    }
+    pub fn process_bits(&mut self, left: &[i8], right: &[i8]) -> Result<StereoDsdPcmBlock, DsdError> {
+        if left.len() != right.len() { return Err(DsdError::InvalidBits); }
+        if left.iter().chain(right).any(|v| !matches!(v, -1 | 1)) {
+            return Err(DsdError::InvalidBits);
+        }
+        let l = self.left.process_bits(left)?;
+        let r = self.right.process_bits(right)?;
+        if l.samples.len() != r.samples.len() { return Err(DsdError::CounterOverflow); }
+        Ok(StereoDsdPcmBlock {
+            left: l.samples, right: r.samples,
+            input_bits_processed_per_channel: l.input_bits_processed,
+        })
+    }
+    pub fn process_dsf_bytes_lsb_first(
+        &mut self, left: &[u8], right: &[u8],
+    ) -> Result<StereoDsdPcmBlock, DsdError> {
+        if left.len() != right.len() { return Err(DsdError::InvalidBits); }
+        let l = self.left.process_dsf_bytes_lsb_first(left)?;
+        let r = self.right.process_dsf_bytes_lsb_first(right)?;
+        if l.samples.len() != r.samples.len() { return Err(DsdError::CounterOverflow); }
+        Ok(StereoDsdPcmBlock {
+            left: l.samples, right: r.samples,
+            input_bits_processed_per_channel: l.input_bits_processed,
+        })
+    }
+    pub fn flush(&mut self) -> Result<StereoDsdPcmBlock, DsdError> {
+        let l = self.left.flush()?;
+        let r = self.right.flush()?;
+        if l.samples.len() != r.samples.len() { return Err(DsdError::CounterOverflow); }
+        Ok(StereoDsdPcmBlock {
+            left: l.samples, right: r.samples,
+            input_bits_processed_per_channel: l.input_bits_processed,
+        })
+    }
+}
+
 pub fn unpack_dsf_byte_lsb_first(byte: u8) -> [i8; 8] {
     let mut output = [0i8; 8];
     for (shift, value) in output.iter_mut().enumerate() {
@@ -336,6 +401,20 @@ mod tests {
         assert_eq!(chunked_output, whole_output);
         assert!(chunked.flush().unwrap().samples.is_empty());
         assert!(chunked_output.iter().all(|v| v.is_finite()));
+    }
+
+    #[test]
+    fn stereo_dsd_channels_have_independent_stream_state() {
+        let mut stereo = StereoDsdToPcm::default_for_rate(2_822_400).unwrap();
+        let left = vec![1; 4096];
+        let right = vec![-1; 4096];
+        let block = stereo.process_bits(&left, &right).unwrap();
+        assert_eq!(block.left.len(), block.right.len());
+        assert!(block.left.iter().all(|v| v.is_finite()));
+        assert!(block.right.iter().all(|v| v.is_finite()));
+        assert!(block.left.iter().zip(&block.right).any(|(l, r)| (l + r).abs() < 1e-12));
+        let tail = stereo.flush().unwrap();
+        assert_eq!(tail.left.len(), tail.right.len());
     }
 
     #[test]
