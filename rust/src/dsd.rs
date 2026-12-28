@@ -627,6 +627,7 @@ pub fn unpack_dsf_byte_lsb_first(byte: u8) -> [i8; 8] {
 mod tests {
     use super::*;
 
+    #[allow(clippy::too_many_arguments)] // Test-only scalar reference keeps the oracle explicit.
     fn reference_emit_until(
         taps: &[f64],
         history: &[i8],
