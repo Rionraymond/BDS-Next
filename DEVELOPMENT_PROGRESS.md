@@ -59,7 +59,7 @@
 5. Validate the File System Access API and OPFS streaming paths in supported browsers; verify cancellation/error cleanup and long-file behavior while preserving the existing 44-byte BDS1 header and contiguous payload.
 6. Add DFF/DSDIFF and FLAC input, and complete DSD-derived 24-bit quantization/dither and inter-sample headroom policy. Browser DSF block streaming is now implemented but still requires cross-browser and long-file validation.
 7. Verify BDS1 interoperability with independent readers/writers and complete objective plus listening validation.
-8. Expand decoder boundary/transient validation across more sample rates and real audio; complete PCM fidelity acceptance. New BDS1 files now store paired per-channel pre-roll/post-roll guards in JSON metadata, and Rust/WASM/browser decoders consume them without changing the 44-byte header or contiguous payload geometry. Integer WAV output still uses no dither. See [BDS1_DECODER_DESIGN.md](docs/BDS1_DECODER_DESIGN.md).
+8. Expand decoder boundary/transient validation across more sample rates and real audio; complete PCM fidelity acceptance. New BDS1 files now store paired per-channel pre-roll/post-roll guards in JSON metadata, and Rust/WASM/browser decoders consume them without changing the 44-byte header or contiguous payload geometry. Integer WAV output now uses deterministic TPDF dither seeded from the BDS payload CRC and sample format. See [BDS1_DECODER_DESIGN.md](docs/BDS1_DECODER_DESIGN.md).
 
 ## Release gates
 
@@ -104,3 +104,5 @@
 - CI run #349: the bounded-memory Rust decoder benchmark step passed for BDS4 44.1 kHz, BDS8 48 kHz, and BDS8 192 kHz. Full diagnostic matrices are still running; numerical benchmark output is not yet captured in this progress note.
 - Added browser-side paired pre-roll/post-roll validation, including hexadecimal length, radix-3 byte range, and neutral padding checks.
 - Added a BDS preview control. It decodes the complete `.bds` file to a temporary WAV and exposes browser audio controls; this is a convenience preview, not direct streaming playback. Real-time AudioWorklet playback and sample-rate adaptation remain future work.
+
+- Added deterministic TPDF dither to browser BDS-to-WAV integer quantization. The seed derives from payload CRC, sample rate, and bit depth, so repeated decodes are reproducible while dither state remains continuous across arbitrary payload blocks. Unit tests cover block continuity, deterministic seeding, bounded silence output, and near-zero mean.
