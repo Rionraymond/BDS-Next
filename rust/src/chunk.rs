@@ -6,6 +6,7 @@ pub struct Chunk<'a> {
     pub first_frame: u64,
     pub frame_count: u32,
     pub payload: &'a [u8],
+    pub file_offset: u64,
     pub total_size: usize,
 }
 
@@ -54,7 +55,10 @@ impl<'a> Chunk<'a> {
                 return Err(Error::Invalid("non-neutral trailing symbol padding"));
             }
         }
-        Ok(Self { sequence, first_frame, frame_count, payload, total_size: 48 + payload_len })
+        Ok(Self {
+            sequence, first_frame, frame_count, payload,
+            file_offset: offset as u64, total_size: 48 + payload_len,
+        })
     }
 }
 
