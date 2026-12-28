@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs";
-import { initSync, WasmBdsEncoder, WasmBdsStreamEncoder } from "../pkg/bds_core.js";
+import { initSync, WasmBdsEncoder, WasmBdsStreamEncoder, WasmDsdBdsBlockEncoder } from "../pkg/bds_core.js";
 
 const wasm = readFileSync(new URL("../pkg/bds_core_bg.wasm", import.meta.url));
 initSync({ module: wasm });
@@ -81,3 +81,55 @@ for (let i = 0; i < bytes.byteLength; i++) {
   if (streamedBytes[i] !== bytes[i]) throw new Error(`streamed BDS differs at byte ${i}`);
 }
 console.log(`WASM buffered/streaming BDS1 smoke test passed: ${bytes.byteLength} bytes, CRC32 valid.`);
+
+const dsd = new WasmDsdBdsBlockEncoder(
+  2_822_400, 65n, 24, JSON.stringify({ source_name: "fixture.dsf" }),
+);
+const dsdParts = [dsd.prefix()];
+const leftBlocks = [
+  new Uint8Array([0x55, 0xaa, 0x0f, 0xf0]),
+  new Uint8Array([0x54, 0xaa, 0x0f, 0xf0]),
+  new Uint8Array([0x57, 0xaa, 0x0f, 0xf0]),
+];
+const rightBlocks = [
+  new Uint8Array([0xaa, 0x55, 0xf0, 0x0f]),
+  new Uint8Array([0xab, 0x55, 0xf0, 0x0f]),
+  new Uint8Array([0xa8, 0x55, 0xf0, 0x0f]),
+];
+for (let i = 0; i < 3; i++) {
+  const block = dsd.process_dsf_block(leftBlocks[i], rightBlocks[i], i === 2 ? 1 : 32);
+  if (block.byteLength) dsdParts.push(block);
+}
+const dsdTail = dsd.flush_dsd();
+if (dsdTail.byteLength) dsdParts.push(dsdTail);
+const dsdDspTail = dsd.flush_dsp();
+if (dsdDspTail.byteLength) dsdParts.push(dsdDspTail);
+const dsdStats = JSON.parse(dsd.stats_json());
+if (dsdStats.processed_bits !== 65 || dsdStats.expected_bits !== 65
+    || dsdStats.processed_frames !== 5 || dsdStats.declared_frames !== 5) {
+  throw new Error("WASM DSD frame/bit statistics mismatch");
+}
+const dsdFinalParts = dsd.finalize();
+dsdParts[0].set(dsdFinalParts.subarray(0, 44), 0);
+if (dsdFinalParts.byteLength > 44) dsdParts.push(dsdFinalParts.subarray(44));
+const dsdLength = dsdParts.reduce((sum, part) => sum + part.byteLength, 0);
+const dsdBytes = new Uint8Array(dsdLength);
+let dsdOffset = 0;
+for (const part of dsdParts) {
+  dsdBytes.set(part, dsdOffset);
+  dsdOffset += part.byteLength;
+}
+const dsdView = new DataView(dsdBytes.buffer, dsdBytes.byteOffset, dsdBytes.byteLength);
+if (String.fromCharCode(...dsdBytes.subarray(0, 4)) !== "BDS1") throw new Error("WASM DSD output is not BDS1");
+if (dsdView.getUint32(8, true) !== 192_000 || dsdView.getUint16(14, true) !== 64) {
+  throw new Error("WASM DSD BDS8 profile/rate mismatch");
+}
+if (dsdView.getBigUint64(20, true) !== 5n) throw new Error("WASM DSD frame count mismatch");
+const dsdMetadataSize = dsdView.getUint32(40, true);
+const dsdMetadata = JSON.parse(new TextDecoder().decode(dsdBytes.subarray(44, 44 + dsdMetadataSize)));
+if (dsdMetadata.source.container !== "DSF" || dsdMetadata.conversion.ratio_up !== 10
+    || dsdMetadata.conversion.ratio_down !== 147 || dsdMetadata.profile !== "BDS8") {
+  throw new Error("WASM DSD conversion metadata mismatch");
+}
+writeFileSync("/tmp/bds1-wasm-dsf-smoke.bds", dsdBytes);
+console.log(`WASM DSF block-to-BDS8 smoke test passed: ${dsdBytes.byteLength} bytes.`);

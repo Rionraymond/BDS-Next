@@ -1,6 +1,6 @@
 //! Minimal WebAssembly surface for bounded stereo PCM-to-BDS1 encoding.
 
-use crate::encoder::BdsEncoder;
+use crate::encoder::{BdsEncoder, DsdBdsBlockEncoder};
 use crate::Profile;
 use serde_json::Value;
 use wasm_bindgen::prelude::*;
@@ -186,3 +186,94 @@ impl WasmBdsStreamEncoder {
         self.inner = None;
     }
 }
+
+/// WebAssembly entry point for bounded-memory DSF channel-block → BDS8 encoding.
+#[wasm_bindgen]
+pub struct WasmDsdBdsBlockEncoder {
+    inner: Option<DsdBdsBlockEncoder>,
+}
+
+#[wasm_bindgen]
+impl WasmDsdBdsBlockEncoder {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        native_rate_hz: u32,
+        sample_count_per_channel: u64,
+        bit_depth: u8,
+        metadata_json: &str,
+    ) -> Result<WasmDsdBdsBlockEncoder, JsValue> {
+        let metadata: Value = serde_json::from_str(metadata_json)
+            .map_err(|e| JsValue::from_str(&format!("invalid metadata JSON: {e}")))?;
+        let encoder = DsdBdsBlockEncoder::new(
+            native_rate_hz, sample_count_per_channel, bit_depth, metadata,
+        ).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        Ok(Self { inner: Some(encoder) })
+    }
+
+    pub fn prefix(&self) -> Result<Vec<u8>, JsValue> {
+        self.inner.as_ref().map(DsdBdsBlockEncoder::prefix)
+            .ok_or_else(|| JsValue::from_str("encoder is finalized or aborted"))
+    }
+
+    /// Process one DSF channel-block pair. The final block's padding is excluded
+    /// by valid_bits; DSF bit order is least-significant bit first.
+    pub fn process_dsf_block(
+        &mut self, left_bytes: &[u8], right_bytes: &[u8], valid_bits: u32,
+    ) -> Result<Vec<u8>, JsValue> {
+        let encoder = self.inner.as_mut()
+            .ok_or_else(|| JsValue::from_str("encoder is finalized or aborted"))?;
+        encoder.process_dsf_block(left_bytes, right_bytes, valid_bits)
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    pub fn flush_dsd(&mut self) -> Result<Vec<u8>, JsValue> {
+        let encoder = self.inner.as_mut()
+            .ok_or_else(|| JsValue::from_str("encoder is finalized or aborted"))?;
+        encoder.flush_dsd().map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    pub fn flush_dsp(&mut self) -> Result<Vec<u8>, JsValue> {
+        let encoder = self.inner.as_mut()
+            .ok_or_else(|| JsValue::from_str("encoder is finalized or aborted"))?;
+        encoder.flush_dsp().map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    pub fn stats_json(&self) -> Result<String, JsValue> {
+        let encoder = self.inner.as_ref()
+            .ok_or_else(|| JsValue::from_str("encoder is finalized or aborted"))?;
+        let left = encoder.left_stats();
+        let right = encoder.right_stats();
+        let value = serde_json::json!({
+            "processed_bits": encoder.processed_bits(),
+            "expected_bits": encoder.expected_bits(),
+            "processed_frames": encoder.processed_pcm_frames(),
+            "declared_frames": encoder.declared_pcm_frames(),
+            "left": {
+                "symbols_processed": left.symbols_processed,
+                "near_full_scale_count": left.clipped_input_count,
+                "overload_count": left.overload_count,
+                "peak_state_1": left.peak_state_1,
+                "peak_state_2": left.peak_state_2,
+                "symbol_mean": left.symbol_mean()
+            },
+            "right": {
+                "symbols_processed": right.symbols_processed,
+                "near_full_scale_count": right.clipped_input_count,
+                "overload_count": right.overload_count,
+                "peak_state_1": right.peak_state_1,
+                "peak_state_2": right.peak_state_2,
+                "symbol_mean": right.symbol_mean()
+            }
+        });
+        serde_json::to_string(&value).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    pub fn finalize(&mut self) -> Result<Vec<u8>, JsValue> {
+        let encoder = self.inner.take()
+            .ok_or_else(|| JsValue::from_str("encoder is already finalized or aborted"))?;
+        encoder.finalize().map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    pub fn abort(&mut self) { self.inner = None; }
+}
+

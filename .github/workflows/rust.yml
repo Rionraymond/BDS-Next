@@ -51,7 +51,9 @@ jobs:
         working-directory: web
         run: node test/wasm-smoke.mjs
       - name: Validate WASM output with independent Python BDS1 reader
-        run: python3 ../tools/bds1_reference.py /tmp/bds1-wasm-smoke.bds
+        run: |
+          python3 ../tools/bds1_reference.py /tmp/bds1-wasm-smoke.bds
+          python3 ../tools/bds1_reference.py /tmp/bds1-wasm-dsf-smoke.bds
       - name: Benchmark optimized Rust DSP pipeline
         working-directory: rust
         run: |
