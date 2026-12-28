@@ -539,6 +539,43 @@ mod tests {
     }
 
     #[test]
+    fn encoder_pre_roll_plus_payload_matches_full_channel_symbol_stream() {
+        use crate::dsp::ChannelEncoder;
+        for (profile, rate, osr) in [
+            (Profile::Bds4, 44_100, 32usize),
+            (Profile::Bds8, 48_000, 64usize),
+        ] {
+            let (bytes, left_pcm, right_pcm) = encoded(profile, rate, 257);
+            let parsed = crate::parse_bds(&bytes).unwrap();
+            let mut unpacker = TernaryUnpacker::new(parsed.header.symbol_count()).unwrap();
+            let payload_symbols = unpacker.push(parsed.payload).unwrap();
+            unpacker.finish().unwrap();
+            let mut payload_left = Vec::with_capacity(257 * osr);
+            let mut payload_right = Vec::with_capacity(257 * osr);
+            for frame in payload_symbols.chunks_exact(osr * 2) {
+                payload_left.extend_from_slice(&frame[..osr]);
+                payload_right.extend_from_slice(&frame[osr..]);
+            }
+            let delay_symbols = design_interpolator_for_rate(osr, rate, None, None, 80.0)
+                .unwrap().group_delay_output_samples as usize;
+            let delay_frames = delay_symbols / osr;
+            let mut left_encoder = ChannelEncoder::new(profile, rate, None, None).unwrap();
+            let mut right_encoder = ChannelEncoder::new(profile, rate, None, None).unwrap();
+            let mut expected_left = left_encoder.process(&left_pcm).unwrap();
+            let mut expected_right = right_encoder.process(&right_pcm).unwrap();
+            expected_left.extend(left_encoder.process(&vec![0.0; delay_frames]).unwrap());
+            expected_right.extend(right_encoder.process(&vec![0.0; delay_frames]).unwrap());
+            let (pre_left, pre_right) = decode_pre_roll(&parsed.metadata, delay_symbols).unwrap().unwrap();
+            let mut actual_left = pre_left;
+            let mut actual_right = pre_right;
+            actual_left.extend(payload_left);
+            actual_right.extend(payload_right);
+            assert_eq!(actual_left, expected_left[..actual_left.len()], "{profile:?} left symbols");
+            assert_eq!(actual_right, expected_right[..actual_right.len()], "{profile:?} right symbols");
+        }
+    }
+
+    #[test]
     fn decoder_matches_full_dsp_reference_for_bds4_and_bds8() {
         for (profile, rate, osr) in [
             (Profile::Bds4, 44_100, 32usize),
