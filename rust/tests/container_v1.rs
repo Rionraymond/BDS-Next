@@ -1,4 +1,70 @@
-use bdsn_core::{crc32, pack_five_symbols};
+use bdsn_core::{crc32, pack_five_symbols, parse_container};
+
+fn put_u16(b: &mut [u8], o: usize, v: u16) { b[o..o+2].copy_from_slice(&v.to_le_bytes()); }
+fn put_u32(b: &mut [u8], o: usize, v: u32) { b[o..o+4].copy_from_slice(&v.to_le_bytes()); }
+fn put_u64(b: &mut [u8], o: usize, v: u64) { b[o..o+8].copy_from_slice(&v.to_le_bytes()); }
+
+fn metadata_record(id: u16, kind: u8, value: &[u8], out: &mut Vec<u8>) {
+    let padded = (value.len() + 7) & !7;
+    let start = out.len();
+    out.resize(start + 16 + padded, 0);
+    put_u16(out, start, id);
+    out[start + 4] = kind;
+    put_u64(out, start + 8, value.len() as u64);
+    out[start + 16..start + 16 + value.len()].copy_from_slice(value);
+}
+
+fn minimal_valid_bdsn() -> Vec<u8> {
+    let mut metadata = Vec::new();
+    metadata_record(15, 1, b"WAV", &mut metadata);
+    metadata_record(13, 5, b"{}", &mut metadata);
+    let metadata_bytes = metadata.len() as u64;
+    let data_offset = 160 + metadata_bytes;
+    let payload = vec![121u8; 13]; // 64 neutral ternary symbols, plus one neutral pad trit
+    let chunk_offset = data_offset as usize;
+    let file_size = chunk_offset + 48 + payload.len();
+    let mut file = vec![0u8; file_size];
+
+    file[0..4].copy_from_slice(b"BDSN");
+    put_u16(&mut file, 4, 1);
+    put_u16(&mut file, 6, 0);
+    put_u32(&mut file, 8, 160);
+    put_u32(&mut file, 12, 0);
+    file[16] = 4;
+    file[17] = 1;
+    file[18] = 1;
+    file[19] = 2;
+    put_u16(&mut file, 20, 16);
+    put_u16(&mut file, 22, 16);
+    put_u64(&mut file, 28, 48_000);
+    put_u64(&mut file, 36, 48_000);
+    put_u64(&mut file, 44, 1);
+    put_u64(&mut file, 52, metadata_bytes);
+    put_u64(&mut file, 60, 1);
+    put_u64(&mut file, 76, data_offset);
+    put_u64(&mut file, 84, file_size as u64);
+    put_u64(&mut file, 92, 3);
+    file[160..chunk_offset].copy_from_slice(&metadata);
+    put_u32(&mut file, 100, crc32(&metadata));
+
+    let ch = chunk_offset;
+    file[ch..ch+4].copy_from_slice(b"BDCH");
+    put_u16(&mut file, ch+4, 48);
+    put_u64(&mut file, ch+8, 0);
+    put_u64(&mut file, ch+16, 0);
+    put_u32(&mut file, ch+24, 1);
+    put_u64(&mut file, ch+32, payload.len() as u64);
+    put_u32(&mut file, ch+40, crc32(&payload));
+    file[ch+48..].copy_from_slice(&payload);
+    let mut chunk_header = file[ch..ch+48].to_vec();
+    chunk_header[44..48].fill(0);
+    put_u32(&mut file, ch+44, crc32(&chunk_header));
+
+    let mut header = file[..160].to_vec();
+    header[104..108].fill(0);
+    put_u32(&mut file, 104, crc32(&header));
+    file
+}
 
 #[test]
 fn crc32_iso_hdlc_check_vector() {
@@ -12,4 +78,24 @@ fn packs_five_ternary_symbols() {
     assert_eq!(pack_five_symbols(&[1, 1, 1, 1, 1]), Some(242));
     assert_eq!(pack_five_symbols(&[2, 0, 0, 0, 0]), None);
     assert_eq!(pack_five_symbols(&[0, 0]), None);
+}
+
+#[test]
+fn parses_minimal_finalized_bdsn_v1_file() {
+    let bytes = minimal_valid_bdsn();
+    let parsed = parse_container(&bytes).expect("valid fixture must parse");
+    assert_eq!(parsed.header.total_frames, 1);
+    assert_eq!(parsed.header.channel_count, 2);
+    assert_eq!(parsed.chunks.len(), 1);
+    assert_eq!(parsed.chunks[0].payload.len(), 13);
+    assert_eq!(parsed.metadata.len(), 2);
+    assert!(parsed.seek_index.is_none());
+}
+
+#[test]
+fn rejects_corrupted_payload_crc() {
+    let mut bytes = minimal_valid_bdsn();
+    let payload_offset = 160 + 48 + 48;
+    bytes[payload_offset] ^= 1;
+    assert!(parse_container(&bytes).is_err());
 }
