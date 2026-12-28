@@ -12,7 +12,9 @@ Experimental browser application for encoding stereo PCM WAV and stereo DSF into
 - Left/right modulator overload and near-full-scale counters are reported after encoding. An overload warning does not automatically discard the file.
 - Output remains one contiguous BDS1 v1 payload with CRC32. No .bdsn, file-level chunks, or index is introduced.
 
-Not supported: DFF/DSDIFF, FLAC, ALAC, mono/multichannel WAV, IEEE-float WAV, WAVE_FORMAT_EXTENSIBLE, RF64, direct bit-perfect audio-device output, and device-level verification. Decoded BDS WAV files can be previewed with the browser audio element.
+Direct BDS playback is available through AudioWorklet for files whose stored PCM rate is 8–192 kHz and only when the browser can create an AudioContext at that exact rate. The complete BDS1 payload CRC is checked before audio starts; playback then uses bounded decode chunks and a prebuffered stereo AudioWorklet queue. Other rates use the decode-to-WAV preview/save path. This is ordinary browser audio output, not bit-perfect device output.
+
+Not supported: DFF/DSDIFF, FLAC, ALAC, mono/multichannel WAV, IEEE-float WAV, WAVE_FORMAT_EXTENSIBLE, RF64, and device-level verification.
 
 ## Build
 
@@ -36,7 +38,7 @@ The build script runs wasm-pack against ../rust and writes generated bindings in
 
 ## Memory and quality limitations
 
-The browser uses the streaming Rust BDS writer and block decoder. BDS input is validated, decoded to PCM WAV, and can be previewed in the browser; this is not a direct bit-perfect audio-device path. In Chrome/Edge, a user-selected File System Access API destination receives the prefix and bounded payload blocks directly. Where that picker is unavailable, the worker uses a temporary Origin Private File System (OPFS) file and exposes the completed file as a download Blob. Only browsers without both storage APIs use the 256 MiB in-memory fallback. All paths patch the existing 44-byte header at finalization and preserve the same contiguous BDS1 v1 payload.
+The browser uses the streaming Rust BDS writer and block decoder. BDS input can be decoded to PCM WAV or played directly through an AudioWorklet at supported sample rates after complete CRC validation; this is not a direct bit-perfect audio-device path. In Chrome/Edge, a user-selected File System Access API destination receives the prefix and bounded payload blocks directly. Where that picker is unavailable, the worker uses a temporary Origin Private File System (OPFS) file and exposes the completed file as a download Blob. Only browsers without both storage APIs use the 256 MiB in-memory fallback. All paths patch the existing 44-byte header at finalization and preserve the same contiguous BDS1 v1 payload.
 
 The DSF worker validates stereo channel-block geometry before processing, and it sends each left/right block pair to a stateful WebAssembly converter. A bounded 48-tap fractional-delay queue compensates the DSD-to-PCM FIR delay; the converter emits exactly the nominal 10/147 PCM duration. The DSF source rate, bit count, FIR edges, attenuation target, and delay are recorded in JSON metadata.
 

@@ -28,7 +28,9 @@
 
         <div class="actions">
           <button id="encode" disabled>Encode .bds</button>
-          <button id="preview" class="secondary" hidden disabled>Preview .bds</button>
+          <button id="preview" class="secondary" hidden disabled>Decode preview</button>
+          <button id="realtime-play" class="secondary" hidden disabled>Direct play .bds</button>
+          <button id="realtime-stop" class="secondary" hidden disabled>Stop playback</button>
           <button id="cancel" class="secondary" disabled>Cancel</button>
         </div>
 
@@ -39,7 +41,7 @@
         </div>
         <a id="download" hidden>Download output</a>
         <audio id="audio-preview" controls preload="metadata" hidden aria-label="Decoded BDS audio preview"></audio>
-        <p class="hint">Preview decodes the complete .bds file to a temporary WAV before playback; direct streaming playback is a later stage.</p>
+        <p class="hint">Direct playback validates the complete BDS1 payload and CRC32 before starting, then decodes bounded chunks into AudioWorklet. It is available only when the browser can open an AudioContext at the file's exact 8–192 kHz rate. Otherwise, use Decode preview to create a WAV first.</p>
       </section>
 
       <section class="notice">

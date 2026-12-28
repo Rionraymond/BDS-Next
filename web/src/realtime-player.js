@@ -51,9 +51,15 @@ export class BdsRealtimePlayer {
       const metadataSize = new DataView(
         headerBytes.buffer, headerBytes.byteOffset, headerBytes.byteLength,
       ).getUint32(40, true);
+      if (metadataSize === 0 || metadataSize > 1024 * 1024) {
+        throw new Error("BDS1 metadata size is invalid.");
+      }
       const metadataBytes = new Uint8Array(
         await file.slice(44, 44 + metadataSize).arrayBuffer(),
       );
+      if (metadataBytes.byteLength !== metadataSize) {
+        throw new Error("BDS1 metadata is truncated.");
+      }
       this.info = parseBdsHeader(headerBytes, metadataBytes, file.size);
       this.supported = this.info.sampleRate >= 8_000
         && this.info.sampleRate <= MAX_STREAM_SAMPLE_RATE

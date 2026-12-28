@@ -1,9 +1,12 @@
 import "./style.css";
+import { BdsRealtimePlayer } from "./realtime-player.js";
 
 const fileInput = document.querySelector("#file");
 const profileInput = document.querySelector("#profile");
 const encodeButton = document.querySelector("#encode");
 const previewButton = document.querySelector("#preview");
+const realtimePlayButton = document.querySelector("#realtime-play");
+const realtimeStopButton = document.querySelector("#realtime-stop");
 const audioPreview = document.querySelector("#audio-preview");
 const cancelButton = document.querySelector("#cancel");
 const statusText = document.querySelector("#status");
@@ -32,8 +35,11 @@ function isDecodeOperation(file) {
 }
 function setRunning(value) {
   running = value;
-  encodeButton.disabled = value || !selectedFile;
-  previewButton.disabled = value || !isBdsFile(selectedFile);
+  const playbackActive = realtimePlayer?.active ?? false;
+  encodeButton.disabled = value || !selectedFile || playbackActive;
+  previewButton.disabled = value || !isBdsFile(selectedFile) || playbackActive;
+  realtimePlayButton.disabled = value || !realtimePlayer?.supported || realtimePlayer?.loading;
+  realtimeStopButton.disabled = value || !playbackActive;
   cancelButton.disabled = !value;
   fileInput.disabled = value;
   profileInput.disabled = value || isDsfFile(selectedFile) || isBdsFile(selectedFile);
@@ -50,6 +56,28 @@ function clearDownload() {
   downloadLink.removeAttribute("href");
 }
 
+const realtimePlayer = new BdsRealtimePlayer({
+  onStatus: (message) => setStatus(message),
+  onBuffer: (queuedSeconds, playedSeconds, underruns) => {
+    if (!realtimePlayer.active) return;
+    detailsText.textContent =
+      `Playback ${playedSeconds.toFixed(1)} s · Buffer ${queuedSeconds.toFixed(1)} s · Underruns ${underruns}`;
+  },
+  onState: (state) => {
+    realtimePlayButton.hidden = !state.supported;
+    realtimeStopButton.hidden = !state.supported;
+    realtimePlayButton.disabled = running || !state.supported || state.loading;
+    realtimeStopButton.disabled = running || !state.active;
+    realtimePlayButton.textContent = state.loading
+      ? "Preparing…"
+      : state.active
+        ? (state.playing ? "Pause playback" : "Resume playback")
+        : "Direct play .bds";
+    previewButton.disabled = running || !isBdsFile(selectedFile) || state.active;
+    encodeButton.disabled = running || !selectedFile || state.active;
+  },
+});
+
 audioPreview.addEventListener("error", () => {
   setStatus(
     "Browser could not play this preview.",
@@ -60,6 +88,7 @@ audioPreview.addEventListener("error", () => {
 fileInput.addEventListener("change", () => {
   selectedFile = fileInput.files?.[0] ?? null;
   clearDownload();
+  void realtimePlayer.setFile(selectedFile);
   progressBar.style.width = "0%";
   encodeButton.disabled = !selectedFile || running;
   profileInput.disabled = running || isDsfFile(selectedFile) || isBdsFile(selectedFile);
@@ -81,6 +110,7 @@ fileInput.addEventListener("change", () => {
 
 async function startProcessing(saveToDisk) {
   if (!selectedFile || running) return;
+  await realtimePlayer.stop("", { silent: true });
   clearDownload();
   progressBar.style.width = "0%";
 
@@ -202,6 +232,12 @@ async function startProcessing(saveToDisk) {
 
 encodeButton.addEventListener("click", () => startProcessing(true));
 previewButton.addEventListener("click", () => startProcessing(false));
+realtimePlayButton.addEventListener("click", async () => {
+  if (realtimePlayer.active) await realtimePlayer.togglePause();
+  else await realtimePlayer.start();
+});
+realtimeStopButton.addEventListener("click", () => realtimePlayer.stop());
+window.addEventListener("pagehide", () => { void realtimePlayer.stop("", { silent: true }); });
 
 cancelButton.addEventListener("click", () => {
   if (worker && running) worker.postMessage({ type: "cancel" });
