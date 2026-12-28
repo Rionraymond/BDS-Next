@@ -14,11 +14,11 @@ The encoder finite-file contract is also implemented: it advances the interpolat
 
 ## Interpolation pre-roll and compatibility
 
-The BDS1 v1 header and contiguous payload geometry remain unchanged. New encoder output stores the discarded per-channel interpolation pre-roll in the existing JSON metadata object using the `pre_roll` member. Each channel is encoded as a radix-3 packed byte stream represented by hexadecimal text, with an explicit symbol count and encoding identifier. The pre-roll is metadata, not additional payload symbols; the header still declares exactly frame_count × channels × OSR payload symbols.
+The BDS1 v1 header and contiguous payload geometry remain unchanged. New encoder output stores the discarded per-channel interpolation pre-roll and the final interpolation post-roll in the existing JSON metadata object using `pre_roll` and `post_roll`. Each channel is encoded as a radix-3 packed byte stream represented by hexadecimal text, with an explicit symbol count and encoding identifier. Both boundary regions are metadata, not additional payload symbols; the header still declares exactly frame_count × channels × OSR payload symbols.
 
-The decoder validates the encoding identifier, symbol count, hexadecimal representation, radix-3 byte range, and neutral padding. It primes independent left/right reconstruction FIR states with the pre-roll, then removes the reconstruction group delay across payload and flushed tail. This restores the initial filter history without changing frame count, payload size, CRC scope, or the .bds extension.
+The decoder validates the encoding identifier, symbol count, hexadecimal representation, radix-3 byte range, and neutral padding for both boundary regions. It primes independent left/right reconstruction FIR states with pre-roll, processes the contiguous payload, then feeds post-roll before flushing the reconstruction FIR. This supplies the complete finite interpolation sequence at both boundaries without changing frame count, payload size, CRC scope, or the .bds extension.
 
-Legacy BDS1 files without a `pre_roll` member remain readable through the prior zero-state delay-trim path. Their initial boundary window has not been qualified for transparent restoration. Pre-roll parity currently has deterministic synthetic regression coverage; it is not a substitute for broad objective audio-quality tests or listening validation.
+Legacy BDS1 files without boundary metadata remain readable through the prior zero-state delay-trim path. Transitional files containing pre-roll but no post-roll remain readable, but cannot restore the complete final interpolation tail. New pre-roll/post-roll parity has deterministic synthetic regression coverage; it is not a substitute for broad objective audio-quality tests or listening validation.
 
 ## Tests
 
@@ -27,7 +27,8 @@ Legacy BDS1 files without a `pre_roll` member remain readable through the prior 
 - Exact output frame count and finite stereo samples.
 - CRC corruption rejection.
 - Full deterministic waveform alignment against the delay-trimmed full DSP reference with pre-roll priming.
-- Per-channel pre-roll decode/validation and malformed-hex rejection.
+- Per-channel pre-roll/post-roll decode/validation and malformed-hex rejection.
+- Full finite FIR boundary reconstruction parity for BDS4 and BDS8, including the final post-roll region.
 - Legacy metadata fallback when pre-roll is absent.
 - Filter identity round-trip through JSON metadata.
 

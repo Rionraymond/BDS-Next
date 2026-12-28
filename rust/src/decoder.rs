@@ -735,7 +735,7 @@ mod tests {
             let design = design_interpolator_for_rate(osr, rate, None, None, 80.0).unwrap();
             let delay = design.group_delay_output_samples as usize;
             let mut unpacker = TernaryUnpacker::new(parsed.header.symbol_count()).unwrap();
-            let actual = unpacker.push(&parsed.payload).unwrap();
+            let actual = unpacker.push(parsed.payload).unwrap();
             unpacker.finish().unwrap();
 
             let mut left_encoder = ChannelEncoder::new(profile, rate, None, None).unwrap();
@@ -771,7 +771,7 @@ mod tests {
             let (post_left, post_right) =
                 decode_post_roll(&parsed.metadata, delay_symbols).unwrap().unwrap();
             let mut unpacker = TernaryUnpacker::new(parsed.header.symbol_count()).unwrap();
-            let symbols = unpacker.push(&parsed.payload).unwrap();
+            let symbols = unpacker.push(parsed.payload).unwrap();
             unpacker.finish().unwrap();
             let mut payload_left = Vec::new();
             let mut payload_right = Vec::new();

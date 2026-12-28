@@ -97,3 +97,5 @@
 
 - Added compatibility-preserving BDS1 interpolation pre-roll metadata. The decoder validates and unpacks each channel's radix-3 pre-roll, primes its reconstruction FIR state, and keeps reconstruction-delay trimming across payload plus tail. Legacy files without pre-roll retain the previous decoder path.
 - Added decoder regression coverage for pre-roll metadata validity, malformed hex, legacy fallback, short-file frame counts, and full-chain waveform alignment. CI run #327 passed all Rust unit tests; Clippy flagged two style issues that are being corrected before the full workflow can proceed.
+
+- Added per-channel interpolation post-roll to the existing BDS1 JSON metadata. The encoder captures the second half of the finite FIR drain without adding payload symbols; both Rust decoder paths consume it before final reconstruction flush. This addresses the BDS8 final-sample boundary mismatch while preserving BDS1 header/payload geometry.
