@@ -15,7 +15,7 @@ fn run_rate(native_rate_hz: u32) -> Result<serde_json::Value, Box<dyn std::error
         })
         .collect();
     let mut converter = DsdToPcm::default_for_rate(native_rate_hz)?;
-    let nominal_frames = ((INPUT_BITS as u64 * 10) + 146) / 147;
+    let nominal_frames = (INPUT_BITS as u64 * 10).div_ceil(147);
     let group_delay = converter.group_delay_output_frames();
     let started = Instant::now();
     let mut output = Vec::new();
