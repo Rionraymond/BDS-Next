@@ -7,6 +7,7 @@
 
 use std::f64::consts::PI;
 use std::io::Read;
+use serde_json::json;
 
 pub const DSD_RATIO_UP: u64 = 10;
 pub const DSD_RATIO_DOWN: u64 = 147;
@@ -523,6 +524,7 @@ pub struct StereoDsdPcmFile {
     pub left: Vec<f64>,
     pub right: Vec<f64>,
     pub group_delay_compensated: bool,
+    pub metadata: serde_json::Value,
 }
 
 /// Streaming DSF container reader connected to the independent stereo
@@ -555,7 +557,30 @@ impl<R: Read> DsfToPcm<R> {
         let mapping = dsd_rate_mapping(info.sample_rate_hz)?;
         let expected = usize::try_from(info.nominal_pcm_frames)
             .map_err(|_| DsdError::CounterOverflow)?;
+        let filter = &self.converter.left.filter;
         let delay = self.converter.left.group_delay_output_frames();
+        let conversion_metadata = json!({
+            "source": {
+                "container": "DSF",
+                "sample_rate_hz": info.sample_rate_hz,
+                "sample_count_per_channel": info.sample_count_per_channel,
+                "channels": 2,
+                "bit_depth": 1
+            },
+            "conversion": {
+                "method": "rational_polyphase_10_over_147",
+                "ratio_up": DSD_RATIO_UP,
+                "ratio_down": DSD_RATIO_DOWN,
+                "target_pcm_rate_hz": mapping.pcm_rate_hz,
+                "passband_edge_hz": filter.passband_edge_hz,
+                "stopband_edge_hz": filter.stopband_edge_hz,
+                "attenuation_target_db": filter.attenuation_target_db,
+                "group_delay_intermediate_samples": filter.group_delay_intermediate_samples,
+                "group_delay_output_frames": delay,
+                "group_delay_compensated": true,
+                "output_frames": info.nominal_pcm_frames
+            }
+        });
         let mut left = Vec::new();
         let mut right = Vec::new();
         while let Some(block) = self.process_next_block()? {
@@ -574,6 +599,7 @@ impl<R: Read> DsfToPcm<R> {
             left: aligned_left,
             right: aligned_right,
             group_delay_compensated: true,
+            metadata: conversion_metadata,
         })
     }
 }
@@ -716,6 +742,10 @@ mod tests {
         assert_eq!(aligned.left.len(), 5);
         assert_eq!(aligned.right.len(), 5);
         assert!(aligned.group_delay_compensated);
+        assert_eq!(aligned.metadata["source"]["container"], "DSF");
+        assert_eq!(aligned.metadata["conversion"]["ratio_up"], 10);
+        assert_eq!(aligned.metadata["conversion"]["ratio_down"], 147);
+        assert_eq!(aligned.metadata["conversion"]["output_frames"], 5);
     }
 
     #[test]
