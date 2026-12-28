@@ -11,11 +11,17 @@ from spectral_analysis import analyze_spectrum
 RECORD = 32768
 AMPLITUDE_1 = 0.18
 AMPLITUDE_2 = 0.14
+AMPLITUDE_SCALES = (0.25, 0.5, 1.0, 1.5)
 
 
-def run_profile(config, record_symbols: int = RECORD) -> dict:
+def run_profile(config, record_symbols: int = RECORD,
+                amplitude_scale: float = 1.0) -> dict:
     if record_symbols < 1024 or record_symbols & (record_symbols - 1):
         raise ValueError("record_symbols must be a power of two and at least 1024")
+    if not math.isfinite(amplitude_scale) or not 0.0 < amplitude_scale <= 2.0:
+        raise ValueError("amplitude_scale must be finite and in (0, 2]")
+    amplitude_1 = AMPLITUDE_1 * amplitude_scale
+    amplitude_2 = AMPLITUDE_2 * amplitude_scale
     source_nyquist_bin = record_symbols // (2 * config.osr)
     bin_1 = max(2, round(source_nyquist_bin * 0.18))
     bin_2 = max(bin_1 + 2, round(source_nyquist_bin * 0.31))
@@ -29,8 +35,8 @@ def run_profile(config, record_symbols: int = RECORD) -> dict:
         raise ValueError("record geometry places an IM3 product outside source band")
 
     samples = tuple(
-        AMPLITUDE_1 * math.sin(2.0 * math.pi * bin_1 * n / record_symbols + 0.17)
-        + AMPLITUDE_2 * math.sin(2.0 * math.pi * bin_2 * n / record_symbols + 0.73)
+        amplitude_1 * math.sin(2.0 * math.pi * bin_1 * n / record_symbols + 0.17)
+        + amplitude_2 * math.sin(2.0 * math.pi * bin_2 * n / record_symbols + 0.73)
         for n in range(record_symbols)
     )
     modulator = TernaryModulator(config)
@@ -58,10 +64,12 @@ def run_profile(config, record_symbols: int = RECORD) -> dict:
         "profile": config.name,
         "osr": config.osr,
         "record_symbols": record_symbols,
+        "amplitude_scale": amplitude_scale,
+        "input_peak_sum_bound": amplitude_1 + amplitude_2,
         "source_nyquist_bin": source_nyquist_bin,
         "input_tones": [
-            {"bin": bin_1, "peak": AMPLITUDE_1},
-            {"bin": bin_2, "peak": AMPLITUDE_2},
+            {"bin": bin_1, "peak": amplitude_1},
+            {"bin": bin_2, "peak": amplitude_2},
         ],
         "fundamental_output": {
             "tone_1": component(bin_1),
@@ -87,14 +95,16 @@ def main() -> None:
     parser.add_argument("--record-symbols", type=int, default=RECORD)
     args = parser.parse_args()
     print(json.dumps({
-        "status": "experimental_two_tone_intermodulation",
+        "status": "experimental_two_tone_intermodulation_amplitude_sweep",
         "warning": (
             "Raw ternary-stream bin diagnostics only; not reconstructed audio "
             "IMD, standardized SMPTE/ITU measurements, or production approval."
         ),
+        "amplitude_scales": list(AMPLITUDE_SCALES),
         "profiles": [
-            run_profile(BDS4_CANDIDATE, args.record_symbols),
-            run_profile(BDS8_CANDIDATE, args.record_symbols),
+            run_profile(config, args.record_symbols, scale)
+            for config in (BDS4_CANDIDATE, BDS8_CANDIDATE)
+            for scale in AMPLITUDE_SCALES
         ],
     }, indent=2, sort_keys=True))
 
