@@ -174,8 +174,8 @@ impl BdsStreamEncoder {
         let next = self.processed_frames.checked_add(left.len() as u64)
             .ok_or(EncoderError::TooManyFrames)?;
         if next > self.declared_frames { return Err(EncoderError::TooManyFrames); }
-        let block = self.dsp.process(left, right)?;
-        let bytes = self.packer.push(&block.interleaved_symbols)
+        let symbols = self.dsp.process(left, right)?;
+        let bytes = self.packer.push(&symbols)
             .map_err(|e| EncoderError::Dsp(DspError::Modulator(e)))?;
         self.writer.write_payload(&bytes)?;
         self.processed_frames = next;
