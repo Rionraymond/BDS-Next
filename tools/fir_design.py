@@ -8,6 +8,7 @@ the input Nyquist before designing the OSR-rate prototype.
 from __future__ import annotations
 import math
 from dataclasses import dataclass
+from functools import lru_cache
 
 @dataclass(frozen=True)
 class FirCandidate:
@@ -60,6 +61,7 @@ def _fft(values: list[complex]) -> list[complex]:
         size*=2
     return values
 
+@lru_cache(maxsize=64)
 def design_interpolator(osr: int, attenuation_db: float=80.0,
                         passband_edge_input_nyquist: float=1.0,
                         stopband_edge_input_nyquist: float=1.1) -> FirCandidate:
@@ -100,6 +102,7 @@ def design_interpolator(osr: int, attenuation_db: float=80.0,
         stopband_edge_input_nyquist,taps,attenuation_db,ripple,stop_db,
         sum(taps),sym,order/2)
 
+@lru_cache(maxsize=128)
 def design_interpolator_for_rate(osr: int, input_sample_rate: int,
                                  source_cutoff_hz: float | None = None,
                                  transition_hz: float | None = None,
