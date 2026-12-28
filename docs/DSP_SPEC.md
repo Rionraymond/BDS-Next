@@ -56,7 +56,15 @@ Required measurements:
 - peak level, headroom, and clipping;
 - behavior across silence, tones, sweeps, impulses, and full-scale material.
 
-## 4. Independent profile validation
+## 4. Audio-band response requirement
+
+- Preserve a usable 20 kHz response for 44.1 kHz PCM input in both BDS4 and BDS8.
+- The exploratory interpolation candidate uses a passband edge of 0.95× input Nyquist and stopband edge of 1.05× input Nyquist, with an 80 dB design target.
+- At 44.1 kHz, 20 kHz is approximately 0.90703× input Nyquist, so it lies inside the specified passband edge.
+- This edge choice is a minimum response requirement, not proof of end-to-end fidelity. Validate the complete interpolation, modulation, quantization, reconstruction and playback path at 20 kHz and across the audio band.
+- Do not describe a profile as preserving 20 kHz until measured end-to-end response confirms the required amplitude tolerance, image rejection, and noise performance.
+
+## 5. Independent profile validation
 
 OSR64 is not assumed to be a simple multiplier change to an OSR32 implementation. Each profile needs a validated combination of:
 - interpolation/oversampling filter;
@@ -67,7 +75,7 @@ OSR64 is not assumed to be a simple multiplier change to an OSR32 implementation
 
 Coefficients designed for one PCM rate must not be reused at another rate without normalized-frequency analysis and evidence. Check stability and spectral behavior at the profile's lowest, highest, and intermediate supported rates. BDS8 low-rate support is a real separate target, not merely a header acceptance rule.
 
-## 5. Quality metrics
+## 6. Quality metrics
 
 Report at minimum:
 - peak and true-peak estimate where applicable;
@@ -81,7 +89,7 @@ Report at minimum:
 
 Measurements must state bandwidth, weighting, window, FFT size, sample rate, and test conditions. Listening tests complement objective measurements; neither substitutes for the other.
 
-## 6. Playback and performance
+## 7. Playback and performance
 
 Codec sample-rate support is separate from browser/device output support. Browser AudioContext and output hardware may resample or reject high rates. Report the actual playback path; do not imply bit-perfect output without verification.
 
