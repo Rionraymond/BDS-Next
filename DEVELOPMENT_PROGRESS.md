@@ -134,3 +134,5 @@ After each completed roadmap step, update this file with date, commit, implement
 - Candidate coefficients are exploratory and not approved. Further work must measure in-band PSD, idle tones, long-duration stability, amplitude/phase sweeps, and behavior driven by the actual profile-specific interpolators before any production port.
 
 - Follow-up hardening: added a persistent `TernaryModulator` context so loop-filter state survives chunk boundaries; added a true contiguous-versus-three-chunk symbol and state-diagnostic equivalence test. This remains a single-stream reference context; stereo channel orchestration and reset/checkpoint semantics still need dedicated integration tests.
+
+- Added an experimental one-channel pipeline joining the profile-specific polyphase FIR to the persistent ternary modulator. Tests exercise BDS4/BDS8 output counts and ternary alphabet, overload checks on coherent tones, irregular chunk equivalence, and reset reproducibility. This chain still lacks packing, stereo orchestration, reconstruction, and spectral-quality validation.
