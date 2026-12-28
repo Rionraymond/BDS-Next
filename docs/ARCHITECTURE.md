@@ -7,10 +7,11 @@
 
 ```text
 Input files
-  ├─ PCM (WAV, FLAC, ALAC, ...)
+  ├─ PCM WAV (implemented in browser; integer 16/24-bit stereo)
   │    └─ decode while preserving native sample rate and bit depth
-  └─ DSD (DSF, ...)
-       └─ DSD-to-PCM conversion at the defined target rate
+  ├─ Other PCM formats (FLAC/ALAC: planned)
+  └─ DSD/DSF (experimental Rust reader + 10/147 PCM conversion)
+       └─ float64 PCM result; quantization/headroom integration still open
              ↓
 Input validation and source metadata
              ↓
@@ -23,19 +24,19 @@ Radix-3 symbol packing
 BDS1 v1 writer: 44-byte header + JSON metadata + contiguous payload
              ↓
 .bds file
-             ↓
-BDS1 parser → profile-specific BDS decoder → browser audio output
+
+Future path: BDS1 parser → profile-specific decoder → browser audio output
 ```
 
 ## Modules
 
-- **Input adapters:** parse PCM/DSD formats and report source format, rate, bit depth, channel layout, and metadata.
-- **DSD converter:** converts DSD bitstreams to agreed PCM target rates and records conversion provenance.
+- **Input adapters:** browser WAV parser supports stereo integer 16/24-bit PCM. A Rust DSF reader/deinterleaver is experimental; FLAC/ALAC and browser DSF are not implemented.
+- **DSD converter:** experimental 10/147 rational resampler, 80 dB Kaiser low-pass, fractional-delay alignment and conversion provenance. Whole-file conversion buffers float64 PCM; no 24-bit dither/headroom policy or BDS encoder integration yet.
 - **Profile selector:** selects OSR32 or OSR64 based on source type, effective PCM rate, and user choice in the overlap.
 - **Encoder:** stateful FIR, modulator, and symbol packer. DSP state persists across internal processing chunks.
 - **Container:** existing BDS1 v1 header, JSON metadata, contiguous Radix-3 payload, payload CRC32, and .bds extension. No BDSN or new container is introduced.
-- **Decoder:** reads BDS1 v1 and reconstructs PCM using the matching profile-specific decoder.
-- **Browser layer:** file access, workers, bounded buffering, WebAssembly, AudioWorklet, and playback.
+- **Decoder:** a complete profile-specific BDS audio decoder is not yet implemented.
+- **Browser layer:** experimental Vite/wasm-bindgen WAV encoder runs in a worker. It streams bounded payload blocks directly to a user-selected file through the File System Access API, then patches the 44-byte header; a 256 MiB Blob fallback is used where the API is unavailable. AudioWorklet playback and output-device verification remain future work.
 
 ## Profile selection
 
@@ -66,7 +67,7 @@ Do not promise real-time encoding or playback at every rate before profiling.
 
 - The final BDS1 payload is contiguous; there are no file-level audio chunks or seek index.
 - Internal processing may use bounded blocks while preserving FIR/modulator state.
-- Stream the packed payload to a seekable temporary/output file and patch the existing 44-byte header with final payload size and CRC32.
+- The Rust BdsStreamWriter emits a prefix, accepts bounded contiguous payload blocks while calculating CRC32, and returns the final 44-byte header for patching at file offset zero. The browser uses this path for direct file output.
 - A BDS1 reader may incrementally consume the payload and verify CRC32 at the end.
 - Random access requires a separate future state/checkpoint design; do not add an index to the container.
 
