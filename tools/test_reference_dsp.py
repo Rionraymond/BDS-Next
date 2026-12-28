@@ -32,7 +32,6 @@ class StimulusTests(unittest.TestCase):
                                  ("tone_upper", count // 2 - 5)):
             samples = cases[name].samples
             # Integer-cycle periodicity is exact up to floating point rounding.
-            self.assertAlmostEqual(samples[0], samples[count], places=12) if False else None
             self.assertEqual(len(samples), count)
             expected_rms = 0.25 / math.sqrt(2) if name != "tone_low" else 0.01 / math.sqrt(2)
             measured_rms = math.sqrt(sum(x * x for x in samples) / count)
