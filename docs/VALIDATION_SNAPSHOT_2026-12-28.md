@@ -17,6 +17,17 @@ Each candidate group contains 48 cases: 4 low amplitudes × 3 frequency position
 | BDS4-EF1-X (experimental) | 10/48 | 8/48 | 8/48 | +3.17 / +3.17 dB |
 | BDS8-EF1-X (experimental) | 16/48 | 16/48 | 16/48 | −1.46 / −0.10 dB |
 
+Amplitude-specific baseline behavior (median THD+N, left/right, among tracked cases):
+
+| Input peak | BDS4-EF2-A tracking | BDS4 THD+N L/R | BDS8-EF2-B tracking | BDS8 THD+N L/R |
+|---:|---:|---:|---:|---:|
+| 0.0003 FS | 12/12 | +10.70 / +10.04 dB | 4/12 | +12.81 / +11.45 dB |
+| 0.001 FS | 12/12 | −5.13 / −3.41 dB | 10/12 | −4.16 / −3.76 dB |
+| 0.003 FS | 12/12 | −17.66 / −15.82 dB | 12/12 | −14.59 / −14.62 dB |
+| 0.01 FS | 12/12 | −28.88 / −32.01 dB | 12/12 | −29.16 / −31.42 dB |
+
+This makes the limiting behavior clearer: at 0.01 FS the reconstructed THD+N is still only around −29 to −32 dB, while at 0.0003 FS the measured residual exceeds the fundamental. The present ternary modulator/reconstruction combination is therefore far from a high-resolution target, even though it avoids overload in this short matrix.
+
 Interpretation:
 - The first-order candidates are rejected: too many low-level cases fail to track the fundamental.
 - The current second-order baselines remain the least-bad candidates in this comparison, but their low-level THD+N and BDS8 tracking gaps are not acceptable evidence of a qualified encoder.
