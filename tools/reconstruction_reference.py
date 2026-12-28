@@ -23,11 +23,21 @@ class TernaryReconstructor:
             raise ValueError("OSR must be 32 or 64")
         nyquist = input_sample_rate / 2.0
         if source_cutoff_hz is None:
-            transition = nyquist * 0.10 if transition_hz is None else float(transition_hz)
+            if transition_hz is None:
+                transition = min(nyquist * 0.10, max(0.0, nyquist - 20000.0))
+                if transition == 0.0:
+                    transition = nyquist * 0.10
+            else:
+                transition = float(transition_hz)
             cutoff = nyquist - transition
+            if nyquist > 20000.0:
+                cutoff = max(20000.0, cutoff)
+                transition = nyquist - cutoff
         else:
             cutoff = float(source_cutoff_hz)
-            transition = nyquist * 0.10 if transition_hz is None else float(transition_hz)
+            available = nyquist - cutoff
+            transition = (min(nyquist * 0.10, available)
+                          if transition_hz is None else float(transition_hz))
         if not math.isfinite(cutoff) or not 0 < cutoff < nyquist:
             raise ValueError("reconstruction passband cutoff must be below PCM Nyquist")
         if not math.isfinite(transition) or transition <= 0:
