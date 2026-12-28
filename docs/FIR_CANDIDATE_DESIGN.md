@@ -23,3 +23,16 @@ The Kaiser estimate is an initial design approximation. The sampled FFT response
 6. profile CPU and memory for BDS4 and BDS8 separately.
 
 The generated taps are not yet connected to the encoder and do not establish BDS fidelity.
+
+## Candidate resource estimate (default 80 dB geometry)
+
+The deterministic estimator in `tools/fir_cost.py` reports the arithmetic implied by the current candidate taps. For stereo f64 processing:
+
+| Profile | Taps | Coefficient storage | FIR history / channel | Stereo MAC/s at 48 kHz | Group delay at 48 kHz |
+|---|---:|---:|---:|---:|---:|
+| BDS4 / OSR32 | 1,607 | 12.55 KiB | 50 input samples | 0.1543 GMAC/s | 0.5228 ms |
+| BDS8 / OSR64 | 3,211 | 25.09 KiB | 50 input samples | 0.3083 GMAC/s | 0.5225 ms |
+
+BDS8 DSD-derived extreme-rate costs are substantial: at 1.536 MHz PCM, the current candidate implies about **9.864 GMAC/s stereo** and 0.0163 ms linear-phase group delay. At 768 kHz it implies about 4.932 GMAC/s stereo. These are arithmetic estimates, not measured CPU throughput; they exclude modulator, packing, memory traffic, decoder, and browser overhead. They indicate that high-rate real-time encoding cannot be assumed.
+
+Run `python3 tools/fir_cost.py` to print the supported-rate estimate matrix. Coefficient memory assumes f64 storage; an optimized implementation may store other precisions only after numerical equivalence and spectral validation. The cost estimator does not make the current filter production-approved.
