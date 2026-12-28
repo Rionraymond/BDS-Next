@@ -46,6 +46,14 @@ def advance_fractional_delay(
     if stop <= first:
         raise ValueError("signal is too short for requested delay and filter support")
 
+    # Exact integer shifts need no interpolation and should remain bit-exact.
+    nearest_integer = round(delay_samples)
+    if abs(delay_samples - nearest_integer) < 1e-14:
+        integer_delay = int(nearest_integer)
+        return DelayCompensationResult(
+            tuple(float(samples[n + integer_delay]) for n in range(first, stop)),
+            first, delay_samples, half_length)
+
     output = []
     for n in range(first, stop):
         position = n + delay_samples
