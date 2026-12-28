@@ -80,3 +80,11 @@ Persistent implementation handoff log. Update after every completed roadmap step
 ## Update protocol
 
 After each completed roadmap step, update this file with date, commit, implementation scope, test results, limitations, and next step. Update README status only when verified. Inspect actual GitHub Actions results before claiming a commit passes. Never record planned work as completed.
+
+
+### Spectral measurement foundation (2026-12-28)
+- Added dependency-free radix-2 f64 FFT tooling in `tools/spectral_analysis.py`.
+- Added documented one-sided peak-amplitude normalization, rectangular/Hann windows, coherent gain, ENBW, and one-sided PSD density normalization in FS²/Hz.
+- Added coherent-tone THD+N helper with explicit fundamental bin, harmonic count, and guard-bin parameters. It excludes DC from residual noise and is explicitly not a complete standards-compliant audio analyzer.
+- Added tests for coherent tone amplitude/RMS, PSD integration under rectangular and Hann windows, DC/impulse metrics, pure-tone residual floor, harmonic distortion detection, and invalid inputs.
+- Measurement protocol is documented in `docs/SPECTRAL_MEASUREMENT.md`; no encoder fidelity claim is made. CI must validate this addition before it is considered complete.
