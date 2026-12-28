@@ -1,0 +1,37 @@
+"""Regression tests for alternate feedback topology plumbing and measurements."""
+from __future__ import annotations
+import unittest
+from modulator_candidate import (BDS4_CANDIDATE,BDS8_CANDIDATE,
+    BDS4_EF1_CANDIDATE,BDS8_EF1_CANDIDATE,TernaryModulator)
+from measure_topology_comparison import run_matrix
+from stereo_pipeline_reference import StereoReferencePipeline
+
+class TopologyComparisonTests(unittest.TestCase):
+    def test_first_order_candidates_are_profile_matched(self):
+        self.assertEqual((BDS4_EF1_CANDIDATE.osr,BDS4_EF1_CANDIDATE.feedback_1,
+                          BDS4_EF1_CANDIDATE.feedback_2),(32,1.0,0.0))
+        self.assertEqual((BDS8_EF1_CANDIDATE.osr,BDS8_EF1_CANDIDATE.feedback_1,
+                          BDS8_EF1_CANDIDATE.feedback_2),(64,1.0,0.0))
+    def test_first_order_tracks_small_dc_without_overload(self):
+        for config in (BDS4_EF1_CANDIDATE,BDS8_EF1_CANDIDATE):
+            result=TernaryModulator(config).process((0.001,)*32768)
+            self.assertGreater(result.symbol_plus,0)
+            self.assertEqual(result.overload_count,0)
+            self.assertLess(abs(result.symbol_mean-0.001),0.01)
+    def test_config_override_preserves_profile_and_stereo_isolation(self):
+        p=StereoReferencePipeline("BDS4",44100,config_override=BDS4_EF1_CANDIDATE)
+        r=p.process((0.001,)*8,(0.0,)*8)
+        self.assertEqual(len(r.left.modulator.symbols),8*32)
+        self.assertEqual(r.right.modulator.symbol_zero,8*32)
+    def test_reconstructed_topology_matrix_geometry_and_finite_results(self):
+        report=run_matrix(256,32)
+        self.assertEqual(report["case_count"],48)
+        for case in report["cases"]:
+            self.assertTrue(case["candidate"].endswith(("-A","-B","-X")))
+            for channel in ("left","right"):
+                self.assertGreaterEqual(case[channel]["fundamental_peak"],0.0)
+                self.assertTrue(case[channel]["thdn_db"]==case[channel]["thdn_db"])
+            self.assertEqual(case["overload_count_left"],0)
+            self.assertEqual(case["overload_count_right"],0)
+
+if __name__=="__main__": unittest.main()

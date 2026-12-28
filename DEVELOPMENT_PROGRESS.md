@@ -361,3 +361,11 @@ After each completed roadmap step, update this file with date, commit, implement
 - Review of raw results found that some exploratory pole candidates produce no measurable fundamental output at low levels. The prior dB helper could encode a zero fundamental as negative infinity, which risks misranking a silent candidate as excellent.
 - Hardened the report to expose `tracking_valid`, nonzero-symbol fraction, and fundamental gain; no-tone cases are counted separately and excluded from residual ranking. Relative residual fields become JSON `null` when no fundamental is measurable.
 - Added regression coverage for this failure mode. No candidate coefficients or production DSP behavior were changed.
+
+ 
+### First-order feedback topology comparison added (2026-12-28)
+- Added explicit BDS4/BDS8 first-order error-feedback candidates (a=1, b=0) as a controlled topology contrast. Existing second-order baseline coefficients remain unchanged.
+- Added optional config injection to the stereo and end-to-end experimental reference chain so candidate topologies can be evaluated without modifying profile defaults or the BDS1 container.
+- Added a 48-case reconstructed-PCM comparison: two profiles × two topologies × four low-level amplitudes × three coherent frequency positions. Reports both-channel fundamental tracking, gain, THD+N, residual bands, state peaks, and overload counters.
+- Added regression coverage for profile matching, low-level DC tracking, stereo isolation, matrix geometry, finite measurements, and overload-free test cases. Added a CI workflow step and docs/FEEDBACK_TOPOLOGY_COMPARISON.md.
+- This is a diagnostic candidate, not a production improvement claim. The short CI analysis window and unaligned phase/residual measurement are screening-only; wider phase/frequency/amplitude, delay-aligned measurements, long-run and independent verification are still required. CI validation is pending.

@@ -52,5 +52,7 @@ jobs:
         run: python3 ../tools/measure_long_run_stability.py
       - name: Sweep experimental low-level feedback pole candidates
         run: python3 ../tools/measure_low_level_candidates.py --record-symbols 8192
+      - name: Compare first- and second-order feedback topologies through reconstructed PCM
+        run: python3 ../tools/measure_topology_comparison.py --frames 256 --warmup 256
       - name: Benchmark chunked Python reference pipeline
         run: python3 ../tools/benchmark_reference.py --frames 512 --chunk-frames 128
