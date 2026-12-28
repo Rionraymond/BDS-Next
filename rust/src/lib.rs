@@ -96,7 +96,7 @@ pub fn parse_bds(bytes:&[u8])->Result<BdsFile<'_>,Error>{
     let m0=HEADER_SIZE;let m1=m0.checked_add(header.metadata_size as usize).ok_or(Error::Overflow("BDS1 metadata end"))?;
     let metadata_bytes=bytes.get(m0..m1).ok_or(Error::Truncated("BDS1 JSON metadata"))?;
     let metadata:Value=serde_json::from_slice(metadata_bytes).map_err(|_|Error::Invalid("BDS1 JSON metadata"))?;
-    if !metadata.is_object(){return Err(Error::Invalid("BDS1 metadata must be a JSON object"));}
+    validate_metadata(&header,&metadata)?;
     let p1=m1.checked_add(header.payload_size as usize).ok_or(Error::Overflow("BDS1 payload end"))?;
     let payload=bytes.get(m1..p1).ok_or(Error::Truncated("BDS1 payload"))?;
     validate_payload(payload,header.symbol_count())?;
