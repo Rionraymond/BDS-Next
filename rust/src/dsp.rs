@@ -942,21 +942,23 @@ mod tests {
     }
 
     #[test]
-    fn stereo_encoder_captures_exact_interpolation_pre_roll_for_short_and_long_files() {
-        for frames in [3usize, 257] {
-            let left: Vec<f64> = (0..frames).map(|i| 0.2 * (i as f64 * 0.07).sin()).collect();
-            let right: Vec<f64> = (0..frames).map(|i| 0.15 * (i as f64 * 0.11).cos()).collect();
-            let mut encoder = StereoEncoder::new(Profile::Bds4, 44_100, None, None).unwrap();
-            encoder.process(&left, &right).unwrap();
-            encoder.flush().unwrap();
-            let (pre_left, pre_right) = encoder.pre_roll_symbols();
-            assert_eq!(pre_left.len(), encoder.interpolation_delay_output_symbols());
-            assert_eq!(pre_right.len(), encoder.interpolation_delay_output_symbols());
-            let (post_left, post_right) = encoder.post_roll_symbols();
-            assert_eq!(post_left.len(), encoder.interpolation_delay_output_symbols());
-            assert_eq!(post_right.len(), encoder.interpolation_delay_output_symbols());
-            assert!(pre_left.iter().chain(pre_right).chain(post_left).chain(post_right)
-                .all(|symbol| (-1..=1).contains(symbol)));
+    fn stereo_encoder_captures_exact_interpolation_guards_for_short_and_long_files() {
+        for (profile, rate) in [(Profile::Bds4, 44_100), (Profile::Bds8, 48_000)] {
+            for frames in [3usize, 257] {
+                let left: Vec<f64> = (0..frames).map(|i| 0.2 * (i as f64 * 0.07).sin()).collect();
+                let right: Vec<f64> = (0..frames).map(|i| 0.15 * (i as f64 * 0.11).cos()).collect();
+                let mut encoder = StereoEncoder::new(profile, rate, None, None).unwrap();
+                encoder.process(&left, &right).unwrap();
+                encoder.flush().unwrap();
+                let (pre_left, pre_right) = encoder.pre_roll_symbols();
+                assert_eq!(pre_left.len(), encoder.interpolation_delay_output_symbols());
+                assert_eq!(pre_right.len(), encoder.interpolation_delay_output_symbols());
+                let (post_left, post_right) = encoder.post_roll_symbols();
+                assert_eq!(post_left.len(), encoder.interpolation_delay_output_symbols());
+                assert_eq!(post_right.len(), encoder.interpolation_delay_output_symbols());
+                assert!(pre_left.iter().chain(pre_right).chain(post_left).chain(post_right)
+                    .all(|symbol| (-1..=1).contains(symbol)));
+            }
         }
     }
 
