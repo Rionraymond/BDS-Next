@@ -262,7 +262,7 @@ export class BdsRealtimePlayer {
         this.onStatus(`Decoding BDS1 · ${message.percent}%`);
       }
     } else if (message.type === "playback-ready") {
-      this.loading = false;
+      // Keep controls locked until _maybeStart confirms the prebuffer is ready.
       this.onStatus("CRC32 verified. Filling the adaptive playback buffer…");
       this._emitState();
       this._requestMore();
