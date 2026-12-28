@@ -234,11 +234,10 @@ impl PolyphaseInterpolator {
             self.history[self.write_index + self.history_len] = sample;
             let history = &self.history[self.write_index..self.write_index + self.history_len];
             for phase in &self.phase_taps {
-                let mut acc = 0.0;
-                for (&coefficient, &value) in phase.iter().zip(history.iter()) {
-                    acc += coefficient * value;
-                }
-                output.push(acc);
+                output.push(crate::simd::dot_product_ordered(
+                    phase,
+                    &history[..phase.len()],
+                ));
             }
             self.frames_processed += 1;
         }
