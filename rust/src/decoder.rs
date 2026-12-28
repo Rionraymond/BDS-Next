@@ -70,6 +70,7 @@ pub struct BdsBlockDecoder {
     symbol_buffer: Vec<i8>,
     frame_symbols: usize,
     delay_remaining: usize,
+    post_roll: Option<PreRollChannels>,
     frames_emitted: u64,
     payload_bytes_received: u64,
     crc_state: u32,
@@ -98,7 +99,7 @@ impl BdsBlockDecoder {
         crate::validate_metadata(&header, &metadata)?;
         let osr = header.osr as usize;
         let design = decoder_filter_design(osr, header.sample_rate, &metadata)?;
-        let (left_reconstructor, right_reconstructor, delay_remaining) =
+        let (left_reconstructor, right_reconstructor, delay_remaining, post_roll) =
             make_reconstructors(&design, &metadata, osr)?;
         Ok(Self {
             unpacker: TernaryUnpacker::new(header.symbol_count())?,
@@ -107,6 +108,7 @@ impl BdsBlockDecoder {
             symbol_buffer: Vec::new(),
             frame_symbols: osr.checked_mul(2).ok_or(DecoderError::FrameCountMismatch)?,
             delay_remaining,
+            post_roll,
             frames_emitted: 0,
             payload_bytes_received: 0,
             crc_state: 0xffff_ffff,
@@ -139,14 +141,22 @@ impl BdsBlockDecoder {
         if !self.crc_state != self.header.payload_crc32 {
             return Err(DecoderError::Container(ContainerError::Checksum("BDS1 payload CRC32")));
         }
-        let left = self.left_reconstructor.flush()?.samples;
-        let right = self.right_reconstructor.flush()?.samples;
-        let block = self.emit_reconstructed(left, right)?;
+        let mut output = StereoPcmBlock { left: Vec::new(), right: Vec::new() };
+        if let Some((left_symbols, right_symbols)) = self.post_roll.take() {
+            let left = self.left_reconstructor.process(&left_symbols)?.samples;
+            let right = self.right_reconstructor.process(&right_symbols)?.samples;
+            output = self.emit_reconstructed(left, right)?;
+        }
+        let left_tail = self.left_reconstructor.flush()?.samples;
+        let right_tail = self.right_reconstructor.flush()?.samples;
+        let tail = self.emit_reconstructed(left_tail, right_tail)?;
+        output.left.extend(tail.left);
+        output.right.extend(tail.right);
         if self.frames_emitted != self.header.frame_count {
             return Err(DecoderError::FrameCountMismatch);
         }
         self.finished = true;
-        Ok(block)
+        Ok(output)
     }
 
     fn process_symbols(&mut self, symbols: Vec<i8>) -> Result<StereoPcmBlock, DecoderError> {
@@ -191,11 +201,12 @@ impl BdsBlockDecoder {
 
 /// Decode the optional encoder interpolation pre-roll stored in BDS1 JSON metadata.
 /// The symbols are independent per-channel radix-3 streams, not part of the file payload.
-fn decode_pre_roll(
+fn decode_boundary_roll(
     metadata: &Value,
+    key: &str,
     expected_symbols: usize,
 ) -> Result<Option<PreRollChannels>, DecoderError> {
-    let Some(value) = metadata.get("pre_roll") else { return Ok(None); };
+    let Some(value) = metadata.get(key) else { return Ok(None); };
     if value.get("encoding").and_then(Value::as_str)
             != Some("radix3-5-trits-per-byte-hex")
         || value.get("symbols_per_channel").and_then(Value::as_u64)
@@ -239,13 +250,20 @@ fn decode_pre_roll(
     Ok(Some((left, right)))
 }
 
+fn decode_pre_roll(metadata: &Value, expected: usize) -> Result<Option<PreRollChannels>, DecoderError> {
+    decode_boundary_roll(metadata, "pre_roll", expected)
+}
+fn decode_post_roll(metadata: &Value, expected: usize) -> Result<Option<PreRollChannels>, DecoderError> {
+    decode_boundary_roll(metadata, "post_roll", expected)
+}
+
 /// Construct independent reconstruction filters and prime them with the exact
 /// encoder pre-roll when available. Legacy BDS1 files retain the prior delay trim.
 fn make_reconstructors(
     design: &crate::dsp::FirDesign,
     metadata: &Value,
     osr: usize,
-) -> Result<(TernaryReconstructor, TernaryReconstructor, usize), DecoderError> {
+) -> Result<(TernaryReconstructor, TernaryReconstructor, usize, Option<PreRollChannels>), DecoderError> {
     let delay_f = design.group_delay_output_samples;
     if !delay_f.is_finite() || delay_f < 0.0 || delay_f.fract() != 0.0 {
         return Err(DecoderError::DelayNotFrameAligned);
@@ -266,7 +284,8 @@ fn make_reconstructors(
         // Pre-roll supplies missing FIR history. The reconstruction group delay
         // is still trimmed across payload and tail to align source frame zero.
     }
-    Ok((left, right, delay_frames))
+    let post_roll = decode_post_roll(metadata, delay_symbols)?;
+    Ok((left, right, delay_frames, post_roll))
 }
 
 fn crc32_update(mut crc: u32, bytes: &[u8]) -> u32 {
@@ -342,6 +361,7 @@ impl<R: Read + Seek> BdsStreamDecoder<R> {
             left_reconstructor, right_reconstructor, symbol_buffer: Vec::new(),
             frame_symbols: osr.checked_mul(2).ok_or(DecoderError::FrameCountMismatch)?,
             delay_remaining,
+            post_roll,
             frames_emitted: 0, finished: false,
         })
     }
@@ -369,14 +389,22 @@ impl<R: Read + Seek> BdsStreamDecoder<R> {
                 }
                 let reader = self.reader.take().ok_or(DecoderError::AlreadyFinished)?;
                 let _source = reader.finish()?;
+                let mut output = StereoPcmBlock { left: Vec::new(), right: Vec::new() };
+                if let Some((left_symbols, right_symbols)) = self.post_roll.take() {
+                    let left = self.left_reconstructor.process(&left_symbols)?.samples;
+                    let right = self.right_reconstructor.process(&right_symbols)?.samples;
+                    output = self.emit_reconstructed(left, right)?;
+                }
                 let left_tail = self.left_reconstructor.flush()?.samples;
                 let right_tail = self.right_reconstructor.flush()?.samples;
-                let block = self.emit_reconstructed(left_tail, right_tail)?;
+                let tail = self.emit_reconstructed(left_tail, right_tail)?;
+                output.left.extend(tail.left);
+                output.right.extend(tail.right);
                 if self.frames_emitted != self.header.frame_count {
                     return Err(DecoderError::FrameCountMismatch);
                 }
                 self.finished = true;
-                return if block.left.is_empty() { Ok(None) } else { Ok(Some(block)) };
+                return if output.left.is_empty() { Ok(None) } else { Ok(Some(output)) };
             }
 
             let symbols = self.unpacker.push(&buffer[..count])?;
@@ -498,10 +526,14 @@ mod tests {
             let expected = design.group_delay_output_samples as usize;
             let (pre_left, pre_right) =
                 decode_pre_roll(&parsed.metadata, expected).unwrap().unwrap();
+            let (post_left, post_right) =
+                decode_post_roll(&parsed.metadata, expected).unwrap().unwrap();
             let mut reference = StereoDsp::new(profile, rate, None, None).unwrap();
             let first = reference.process(&pcm_left, &pcm_right).unwrap();
             assert_eq!(pre_left, first.left_symbols[..expected]);
             assert_eq!(pre_right, first.right_symbols[..expected]);
+            assert_eq!(post_left.len(), expected);
+            assert_eq!(post_right.len(), expected);
         }
 
         let (bytes, _, _) = encoded(Profile::Bds4, 44_100, 257);
@@ -518,7 +550,8 @@ mod tests {
     #[test]
     fn decoder_keeps_legacy_delay_trim_when_pre_roll_is_absent() {
         let design = design_interpolator_for_rate(32, 44_100, None, None, 80.0).unwrap();
-        let (_, _, delay) = make_reconstructors(&design, &serde_json::json!({}), 32).unwrap();
+        let (_, _, delay, post) = make_reconstructors(&design, &serde_json::json!({}), 32).unwrap();
+        assert!(post.is_none());
         assert_eq!(delay, design.group_delay_output_samples as usize / 32);
         assert!(delay > 0);
     }
