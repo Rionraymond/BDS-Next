@@ -71,8 +71,8 @@ def run_case(profile, rate, frames=512, warmup=512, config_override=None):
         "right_to_left_crosstalk_exact_zero": cross_r == 0.0,
         "max_channel_swap_error": swap_error,
         "max_chunk_continuity_error": chunk_error,
-        "overload_count_left": reference_pipeline.encoder.left.modulator.overload_count,
-        "overload_count_right": reference_pipeline.encoder.right.modulator.overload_count,
+        "overload_count_left": reference_pipeline.encoder.left.modulator.overloads,
+        "overload_count_right": reference_pipeline.encoder.right.modulator.overloads,
         "all_finite": all(math.isfinite(v) for v in
                           ref_l + ref_r + lo_l + lo_r + ro_l + ro_r + sw_l + sw_r + ch_l + ch_r),
     }
