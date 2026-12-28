@@ -402,7 +402,8 @@ impl<R: Read> DsfReader<R> {
         let block_size = u32le(&fmt, 32);
         let reserved = u32le(&fmt, 36);
         if version == 0 || format_id != 0 || channel_type != 2 || channels != 2
-            || bits_per_sample != 1 || sample_count == 0 || block_size == 0 || reserved != 0 {
+            || bits_per_sample != 1 || sample_count == 0 || block_size == 0
+            || block_size > 1_048_576 || reserved != 0 {
             return Err(DsdError::InvalidDsf);
         }
         let _ = dsd_rate_mapping(sample_rate)?;
@@ -421,7 +422,9 @@ impl<R: Read> DsfReader<R> {
         if data_chunk_size - 12 != expected_data_bytes {
             return Err(DsdError::InvalidDsf);
         }
-        let data_end = 28u64 + 52 + data_chunk_size;
+        let data_end = 28u64.checked_add(52)
+            .and_then(|v| v.checked_add(data_chunk_size))
+            .ok_or(DsdError::CounterOverflow)?;
         if declared_file_size < data_end
             || (metadata_pointer != 0 && (metadata_pointer < data_end || metadata_pointer >= declared_file_size)) {
             return Err(DsdError::InvalidDsf);
