@@ -58,6 +58,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         run_case(Profile::Bds4, 44_100)?,
         run_case(Profile::Bds8, 48_000)?,
         run_case(Profile::Bds8, 192_000)?,
+        run_case(Profile::Bds8, 1_536_000)?,
     ];
     println!("{}", json!({
         "status": "bounded_memory_bds1_decoder_benchmark",
