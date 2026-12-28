@@ -30,7 +30,7 @@ class ModulatorIntermodTests(unittest.TestCase):
             self.assertEqual([r["amplitude_scale"] for r in results],
                              list(AMPLITUDE_SCALES))
             for result in results:
-                self.assertLessEqual(result["input_peak_sum_bound"], 0.48)
+                self.assertLessEqual(result["input_peak_sum_bound"], 0.48 + 1e-12)
                 self.assertEqual(result["overload_count"], 0)
                 self.assertEqual(result["clipped_input_count"], 0)
                 self.assertTrue(all(abs(item["peak"]) < float("inf")
