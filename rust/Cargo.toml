@@ -3,7 +3,7 @@ name = "bds-core"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-only"
-description = "BDS1 v1 .bds container parser, streaming reader, and writer"
+description = "Experimental Rust stereo DSP encoder and BDS1 v1 .bds container"
 
 [lib]
 name = "bds_core"

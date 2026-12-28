@@ -2,7 +2,7 @@
 
 BDS-Next is the next-generation implementation of the existing BDS audio codec. It retains the established **BDS1 v1 container and .bds extension** while developing independently validated BDS4/OSR32 and BDS8/OSR64 DSP profiles. The implementation targets a Rust core, WebAssembly delivery, and a browser-based interface.
 
-> **Current container direction: BDS1 v1 compatibility. No BDSN container or .bdsn output is used.** The Rust core now parses and writes the existing 44-byte BDS1 header, JSON metadata, and contiguous Radix-3 payload. Encoder DSP, reconstruction, input adapters, and browser integration remain under development.
+> **Container direction: BDS1 v1 compatibility. No BDSN container or .bdsn output is used.** The Rust core now includes the existing BDS1 parser/writer/reader, an experimental source-aware stereo DSP chain, incremental radix-3 packing, and a stateful PCM-to-BDS1 encoder API. DSD conversion, WASM, and browser integration remain under development.
 
 ## Core design
 
@@ -21,11 +21,11 @@ The format uses a 44-byte little-endian header, UTF-8 JSON metadata (maximum 1 M
 
 ## Rust core
 
-The Rust crate is named bds-core. It provides a full-slice parser, incremental payload writer, and bounded-buffer sequential reader for BDS1 v1. The writer patches the existing 44-byte header at finalization; it does not add chunk headers or a seek index.
+The Rust crate bds-core provides the BDS1 v1 parser, incremental writer, bounded sequential reader, and an experimental end-to-end stereo PCM encoder. The DSP path includes source-aware Kaiser FIR design, polyphase interpolation, independent ternary modulators, FIR reconstruction/decimation, finite-stream flush, and incremental radix-3 packing. It writes the established 44-byte header and contiguous payload; no new container fields or chunk index are introduced.
 
-An experimental Rust ternary error-feedback primitive has also been ported from the Python reference. It preserves state across blocks, exposes overload/state statistics, and packs five ternary symbols per byte using the existing BDS1 radix-3 mapping. This primitive is not yet connected to the FIR interpolation/reconstruction chain and is not approved as a production encoder. Its coefficients remain research baselines only.
+The encoder API is stateful and processes bounded stereo blocks while retaining FIR, modulator and packer state. The file writer requires a declared frame count so it can validate payload geometry and patch the final header/CRC. DSP coefficients remain experimental. Measured low-level THD+N/tracking results are not acceptable for a high-resolution release, and successful file generation is not evidence of audio transparency.
 
-Container and primitive tests validate file structure, metadata, payload geometry, Radix-3 range/padding, CRC32, OSR32/OSR64 identification, block-boundary determinism, and invalid-input handling. Passing these checks does not validate end-to-end encoder/decoder audio fidelity.
+See docs/RUST_DSP_PORT.md, docs/VALIDATION_SNAPSHOT_2026-12-28.md and DEVELOPMENT_PROGRESS.md.
 
 ## DSD conversion targets
 
@@ -41,7 +41,7 @@ These are design targets, not claims of implemented or validated conversion. DSD
 ## Repository layout
 
 - docs/ — format, DSP, encoder, and architecture specifications.
-- rust/ — Rust BDS1 parser, writer, streaming reader, and tests.
+- rust/ — Rust BDS1 parser/writer/reader, experimental DSP chain, stateful encoder, and tests.
 - tools/ — deterministic DSP stimuli, FIR, spectral, and experimental modulator references.
 - web/ — planned browser application.
 
