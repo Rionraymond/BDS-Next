@@ -213,10 +213,12 @@ fn bds8_accepts_pcm_below_96khz_while_bds4_is_rate_limited() {
     let mut bds8 = minimal_valid_bdsn();
     bds8[16] = 8;
     bds8.extend_from_slice(&[121u8; 13]);
-    put_u64(&mut bds8, 84, bds8.len() as u64);
+    let file_size = bds8.len() as u64;
+    put_u64(&mut bds8, 84, file_size);
     let chunk = 160 + 48;
     put_u64(&mut bds8, chunk + 32, 26);
-    put_u32(&mut bds8, chunk + 40, crc32(&bds8[chunk + 48..]));
+    let payload_crc = crc32(&bds8[chunk + 48..]);
+    put_u32(&mut bds8, chunk + 40, payload_crc);
     let mut chunk_header = bds8[chunk..chunk + 48].to_vec();
     chunk_header[44..48].fill(0);
     put_u32(&mut bds8, chunk + 44, crc32(&chunk_header));
