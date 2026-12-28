@@ -601,7 +601,7 @@ mod tests {
         bytes.extend_from_slice(&[0b0000_0010, 0b0000_0000, 0, 0]);
         assert_eq!(bytes.len(), 100);
 
-        let mut reader = DsfReader::new(std::io::Cursor::new(bytes)).unwrap();
+        let mut reader = DsfReader::new(std::io::Cursor::new(bytes.clone())).unwrap();
         assert_eq!(reader.info.sample_rate_hz, 2_822_400);
         assert_eq!(reader.info.sample_count_per_channel, 13);
         assert_eq!(reader.info.nominal_pcm_frames, 1);
@@ -611,6 +611,15 @@ mod tests {
         assert_eq!(&left[..8], &[1, -1, -1, -1, -1, -1, -1, -1]);
         assert_eq!(&right[..8], &[-1, 1, -1, -1, -1, -1, -1, -1]);
         assert!(reader.read_next_bits_block().unwrap().is_none());
+
+        let mut converter = DsfToPcm::new(std::io::Cursor::new(bytes)).unwrap();
+        let pcm = converter.process_next_block().unwrap().unwrap();
+        assert_eq!(pcm.left.len(), pcm.right.len());
+        assert!(pcm.left.iter().chain(&pcm.right).all(|v| v.is_finite()));
+        assert!(converter.process_next_block().unwrap().is_none());
+        let tail = converter.flush().unwrap();
+        assert_eq!(tail.left.len(), tail.right.len());
+        assert!(tail.left.iter().chain(&tail.right).all(|v| v.is_finite()));
     }
 
     #[test]
