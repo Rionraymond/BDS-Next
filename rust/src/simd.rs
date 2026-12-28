@@ -11,7 +11,7 @@ pub(crate) fn dot_product(left: &[f64], right: &[f64]) -> f64 {
         let b = f64x4::from([
             right[index], right[index + 1], right[index + 2], right[index + 3],
         ]);
-        accumulator = accumulator + a * b;
+        accumulator += a * b;
     }
     let lanes: [f64; 4] = accumulator.into();
     let mut sum = ((lanes[0] + lanes[1]) + lanes[2]) + lanes[3];
