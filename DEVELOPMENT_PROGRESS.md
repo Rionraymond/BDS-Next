@@ -114,5 +114,5 @@ After each completed roadmap step, update this file with date, commit, implement
 - Added `tools/fir_cost.py` to estimate coefficient storage, per-channel history, MAC count/rate, output rate, group delay, and one-frame f64 output buffer size. Added `tools/test_fir_cost.py` to test rate scaling and profile geometry.
 - For the provisional 80 dB candidates at stereo 48 kHz, arithmetic estimates are 0.1543 GMAC/s for BDS4 and 0.3083 GMAC/s for BDS8. At BDS8 1.536 MHz input, the estimate rises to 9.864 GMAC/s stereo. These are operation-count estimates, not measured throughput or real-time capability.
 - Documented candidate resource estimates and limitations in `docs/FIR_CANDIDATE_DESIGN.md`. No filter has been approved or connected to a production encoder.
-- A further regression test was added for the default 80 dB dense response floor and is awaiting its own CI run.
+- Added a regression test requiring the default 80 dB candidates to measure at least 79.5 dB stopband attenuation and less than 0.01 dB passband ripple on the denser sweep. GitHub Actions run `52276611495` passed formatting, Rust tests, Clippy, and the complete Python test suite.
 
