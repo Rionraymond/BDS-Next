@@ -13,6 +13,7 @@ class ReconstructionTests(unittest.TestCase):
             self.assertLess(recon.passband_ripple_db, 0.01)
             self.assertGreaterEqual(recon.stopband_attenuation_db, 79.5)
             self.assertGreaterEqual(recon.source_cutoff_hz, 20000.0)
+            self.assertGreaterEqual(recon.group_delay_input_samples, 0.0)
 
     def test_sub_44100_rate_uses_relative_transition(self):
         recon = TernaryReconstructor(64, 40000)
