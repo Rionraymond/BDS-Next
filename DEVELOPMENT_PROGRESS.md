@@ -59,7 +59,7 @@
 5. Validate the File System Access API and OPFS streaming paths in supported browsers; verify cancellation/error cleanup and long-file behavior while preserving the existing 44-byte BDS1 header and contiguous payload.
 6. Add DFF/DSDIFF and FLAC input, and complete DSD-derived 24-bit quantization/dither and inter-sample headroom policy. Browser DSF block streaming is now implemented but still requires cross-browser and long-file validation.
 7. Verify BDS1 interoperability with independent readers/writers and complete objective plus listening validation.
-8. Implement and validate the complete BDS1 PCM decoder against the now-tested finite-file interpolation delay/tail contract; see [BDS1_DECODER_DESIGN.md](docs/BDS1_DECODER_DESIGN.md).
+8. Extend the experimental Rust BDS1 PCM decoder with boundary pre-roll handling, then port the validated stream decoder to WebAssembly/browser. The current Rust reference emits exact frame counts and validates CRC/padding, but its initial reconstruction window is not yet transparent; see [BDS1_DECODER_DESIGN.md](docs/BDS1_DECODER_DESIGN.md).
 
 ## Release gates
 
@@ -89,3 +89,5 @@
 
 - The source-rate-aware interpolation FIR now uses a frame-aligned group delay (order rounded to 2 × OSR); updated resource estimates are 3,265 taps for BDS4 and 6,529 for BDS8. This increases the FIR delay slightly but preserves exact source-frame alignment in finite-file encoding.
 - The Rust DSF-to-BDS8 path now has both a generic DSF reader stream and a direct channel-block API intended for browser workers. A WebAssembly wrapper and browser DSF parser/worker path have been added; final CI validation of the combined WAV/DSF browser build and independent BDS1 checks is still running.
+
+- Added an experimental bounded-memory Rust BDS1 stereo PCM decoder. It validates the streaming reader/CRC, Radix-3 unpacking and neutral padding, reconstructs independent L/R channels, flushes the reconstruction FIR, uses the filter descriptor from metadata, and emits exactly the declared PCM frame count. The steady-state reference comparison passes; startup boundary transparency and browser/WASM decoding remain open.

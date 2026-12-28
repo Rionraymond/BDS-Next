@@ -1,27 +1,32 @@
-# BDS1 audio decoder design gate
+# BDS1 v1 stereo PCM decoder
 
-## Implemented foundations
+## Implemented Rust reference path
 
-- BDS1 v1 header/metadata/payload parsing and CRC validation.
-- Independent Python reader that validates a real WASM-generated .bds file.
-- Incremental Radix-3 TernaryUnpacker with arbitrary chunk boundaries, declared symbol-count enforcement, invalid-byte rejection, and neutral-padding validation.
-- Stateful per-channel ternary reconstruction FIR in the Rust DSP layer.
+- Reads the existing BDS1 v1 header, JSON metadata, and contiguous payload through BdsStreamReader.
+- Streams payload bytes through TernaryUnpacker; arbitrary byte chunk sizes are supported, including chunks that split a stereo frame.
+- Separates frame/channel/phase symbols into independent left and right reconstruction contexts.
+- Uses the interpolator filter identity stored in JSON metadata when present; verifies revision, cutoff, transition, attenuation, tap count, and group delay. Legacy metadata without this descriptor falls back to the current default design.
+- Flushes the reconstruction FIR, removes its declared group delay, and returns exactly the header's frame_count PCM frames.
+- Validates Radix-3 byte range, neutral padding, exact symbol count, payload CRC32, stereo channel alignment, and finite output.
+- Provides a bounded-memory block API and a whole-file convenience method returning normalized f64 samples with sample rate, bit depth, frame count, and metadata.
 
-## Why a complete PCM decoder is not marked complete yet
+The encoder finite-file contract is also implemented: it advances the interpolation FIR by its integer-frame group delay, then uses the matching interpolation drain to complete the exact frame_count × channels × OSR symbol geometry. No file-level chunks or new extension were introduced.
 
-The current BdsEncoder and BdsStreamEncoder finalize the declared source-frame payload without appending the interpolation FIR drain symbols. The diagnostic StereoDsp::flush path does drain interpolation and reconstruction state, but that tail is not currently written into the .bds file.
+## Known boundary limitation
 
-The interpolation and reconstruction filters have non-zero group delay. A decoder that simply unpacks and reconstructs the declared symbols can produce finite PCM, but it cannot honestly promise source-duration-exact, delay-compensated output at both file boundaries with the current encoder payload geometry. Trimming leading delay without enough encoded tail would silently lose the final source samples.
+The v1 payload stores exactly frame_count × channels × OSR symbols and has no explicit pre-roll field. The decoder returns the exact declared duration, but the initial reconstruction window has a zero-state boundary transient because the encoder-advanced stream does not carry the discarded interpolation pre-roll symbols. Steady-state reconstructed samples match the full two-FIR reference after that startup window; the first boundary window is not yet qualified for transparent restoration.
 
-## Required contract before implementation
+This is a real codec limitation, not a parser or CRC failure. A future compatibility-preserving improvement must either define bounded pre-roll in JSON metadata (with deterministic writer patching), use a separately validated boundary reconstruction strategy, or otherwise preserve the same BDS1 v1 header/payload geometry. Do not silently redefine frame_count or claim bit-perfect reconstruction.
 
-1. Preserve the existing .bds extension and BDS1 v1 44-byte header.
-2. Do not silently redefine frame_count or infer source duration from a guessed trim.
-3. Measure impulse, short-file, long-file, and chunk-boundary behavior with the exact production encoder path, not only the Python diagnostic reference.
-4. Choose and document a finite-file strategy: bounded lookahead/centered interpolation, explicit encoded tail frames represented in metadata, or another verified approach that keeps the header geometry unambiguous.
-5. Implement a bounded-memory stereo decoder using the incremental unpacker and independent L/R reconstruction contexts.
-6. Verify byte parsing, CRC, padding, exact output frame count, delay compensation, and cross-language golden vectors before browser playback is exposed.
+## Tests
+
+- BDS4 and BDS8, including short files shorter than the FIR delay and longer files.
+- Multiple payload chunk sizes and whole-file/block decode equivalence.
+- Exact output frame count and finite stereo samples.
+- CRC corruption rejection.
+- Steady-state waveform equality against the delay-trimmed full DSP reference.
+- Filter identity round-trip through JSON metadata.
 
 ## Release rule
 
-Until those gates pass, the Rust unpacker and reconstruction FIR are decoder foundations only. The project must not advertise complete BDS audio decoding, bit-perfect playback, or duration-exact PCM restoration.
+The Rust BDS1 decoder is an experimental reference implementation. Browser/WASM decoding, boundary-transient correction, long-file stress, reconstructed-PCM quality acceptance, and listening comparison remain open. Do not advertise production playback, bit-perfect behavior, or transparent PCM restoration.
