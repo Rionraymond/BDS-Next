@@ -10,7 +10,7 @@ Rust implementation of the BDSN Container v1 parser and seekable writer.
 - Parse audio chunk headers and payloads; validate frame continuity, lengths, CRCs, ternary byte range, and neutral tail padding.
 - Validate optional BDIX index entries against parsed chunk offsets and frame positions.
 - Expose borrowed parser payload slices.
-- Write metadata and validated audio chunks incrementally to a seekable Write + Seek sink.
+- Write metadata and validated audio chunks incrementally to a seekable Write + Seek sink.\n- Read finalized BDSN files sequentially through a Read + Seek source, validating each chunk into a caller-provided bounded buffer.
 - Optionally write BDIX entries and finalize the 160-byte header and CRCs.
 - Round-trip tests exercise writer output through the parser, with and without an index.
 
