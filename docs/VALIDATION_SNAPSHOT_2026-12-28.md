@@ -1,5 +1,18 @@
 # Validation snapshot — 2026-12-28
 
+## Implementation update
+
+The project has advanced beyond the earlier 192-case snapshot:
+
+- Rust FIR interpolator/reconstructor now use mirrored contiguous history buffers instead of per-frame history shifting and per-tap modulo indexing. Golden-vector, direct-convolution and chunk-invariance tests pass.
+- The modulator now accepts bounded internal FIR overshoot up to magnitude 2.0 without clipping; source PCM itself is still validated in [-1,1]. The browser reports per-channel overload counts and near-full-scale counts.
+- A streaming BDS1 encoder emits the prefix, bounded payload chunks, and final 44-byte header/tail. The browser uses File System Access API direct saving, OPFS temporary-file fallback, then a 256 MiB Blob-memory fallback. All paths preserve the original contiguous BDS1 v1 payload.
+- WASM smoke validation now compares buffered and streaming encoder output byte-for-byte. A standalone Python BDS1 reader validates header geometry, metadata, CRC32, radix-3 byte range, and neutral final padding against the actual WASM-generated file; the corrected CI path is in run #265.
+- DSF validation now covers all four 10/147 rate mappings, 80 dB stopband response, multi-block stereo deinterleave, malformed/truncated inputs, and 48-tap fractional-delay accuracy through 0.4 cycles/output-frame.
+- CI run #261 has passed Rust formatting/tests/Clippy, WASM compilation, Vite production build, browser WAV parser tests, WASM buffered/streaming parity, and the full Python unit suite. Its expanded reconstructed-PCM, broadband, headroom and benchmark stages are still running.
+- The BDS8 integrator-preserving leaky-pole candidate (feedback coefficients 1.99 and −0.99) remains experimental. It has not been promoted to the Rust/browser default.
+
+
 ## Scope and status
 
 This snapshot records the latest completed full diagnostic workflow available at the time of writing: GitHub Actions run **#176** (commit `2e1538e6f251b6c54efab32aed6e0f2ba2e1656e`). It completed successfully, including Rust format/tests/Clippy, the Python DSP test suite, the 192-case topology matrix, broadband waveform diagnostics, and the Python reference benchmark.
