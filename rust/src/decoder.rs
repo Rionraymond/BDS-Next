@@ -1,0 +1,271 @@
+//! Bounded-memory BDS1 v1 stereo PCM decoder.
+use crate::dsp::{design_interpolator_for_rate, DspError, TernaryReconstructor};
+use crate::modulator::{ModulatorError, TernaryUnpacker};
+use crate::{BdsStreamReader, Error as ContainerError, Header};
+use serde_json::Value;
+use std::io::{Read, Seek};
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum DecoderError {
+    Container(ContainerError),
+    Dsp(DspError),
+    Modulator(ModulatorError),
+    InvalidChunkSize,
+    DelayNotFrameAligned,
+    SymbolFrameMismatch,
+    FrameCountMismatch,
+    AlreadyFinished,
+}
+impl std::fmt::Display for DecoderError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Container(e) => write!(f, "BDS1 container error: {e}"),
+            Self::Dsp(e) => write!(f, "BDS reconstruction error: {e}"),
+            Self::Modulator(e) => write!(f, "BDS Radix-3 error: {e}"),
+            Self::InvalidChunkSize => write!(f, "decoder payload chunk size must be non-zero"),
+            Self::DelayNotFrameAligned => write!(f, "BDS reconstruction FIR delay is not PCM-frame aligned"),
+            Self::SymbolFrameMismatch => write!(f, "BDS symbol stream ended inside a stereo PCM frame"),
+            Self::FrameCountMismatch => write!(f, "BDS decoder did not emit the declared PCM frame count"),
+            Self::AlreadyFinished => write!(f, "BDS decoder input is already finalized"),
+        }
+    }
+}
+impl std::error::Error for DecoderError {}
+impl From<ContainerError> for DecoderError { fn from(value: ContainerError) -> Self { Self::Container(value) } }
+impl From<DspError> for DecoderError { fn from(value: DspError) -> Self { Self::Dsp(value) } }
+impl From<ModulatorError> for DecoderError { fn from(value: ModulatorError) -> Self { Self::Modulator(value) } }
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct StereoPcmBlock {
+    pub left: Vec<f64>,
+    pub right: Vec<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct StereoPcmFile {
+    pub sample_rate: u32,
+    pub bit_depth: u8,
+    pub frame_count: u64,
+    pub metadata: Value,
+    pub left: Vec<f64>,
+    pub right: Vec<f64>,
+}
+
+/// Reads a BDS1 payload incrementally, unpacks frame/channel/phase symbols,
+/// reconstructs independent channels, flushes the FIR tail, and trims its
+/// startup delay to return exactly the header's declared PCM frame count.
+pub struct BdsStreamDecoder<R: Read + Seek> {
+    reader: Option<BdsStreamReader<R>>,
+    pub header: Header,
+    pub metadata: Value,
+    unpacker: TernaryUnpacker,
+    left_reconstructor: TernaryReconstructor,
+    right_reconstructor: TernaryReconstructor,
+    symbol_buffer: Vec<i8>,
+    frame_symbols: usize,
+    delay_remaining: usize,
+    frames_emitted: u64,
+    finished: bool,
+}
+impl<R: Read + Seek> BdsStreamDecoder<R> {
+    pub fn new(input: R) -> Result<Self, DecoderError> {
+        let reader = BdsStreamReader::new(input)?;
+        let header = reader.header.clone();
+        let metadata = reader.metadata.clone();
+        let osr = header.osr as usize;
+        let design = design_interpolator_for_rate(osr, header.sample_rate, None, None, 80.0)?;
+        let delay_symbols_f = design.group_delay_output_samples;
+        if !delay_symbols_f.is_finite() || delay_symbols_f < 0.0 || delay_symbols_f.fract() != 0.0 {
+            return Err(DecoderError::DelayNotFrameAligned);
+        }
+        let delay_symbols = delay_symbols_f as usize;
+        if !delay_symbols.is_multiple_of(osr) {
+            return Err(DecoderError::DelayNotFrameAligned);
+        }
+        let left_reconstructor = TernaryReconstructor::new(&design)?;
+        let right_reconstructor = TernaryReconstructor::new(&design)?;
+        let unpacker = TernaryUnpacker::new(header.symbol_count())?;
+        Ok(Self {
+            reader: Some(reader), header, metadata, unpacker,
+            left_reconstructor, right_reconstructor, symbol_buffer: Vec::new(),
+            frame_symbols: osr.checked_mul(2).ok_or(DecoderError::FrameCountMismatch)?,
+            delay_remaining: delay_symbols / osr,
+            frames_emitted: 0, finished: false,
+        })
+    }
+
+    pub fn sample_rate(&self) -> u32 { self.header.sample_rate }
+    pub fn bit_depth(&self) -> u8 { self.header.bit_depth }
+    pub fn declared_frames(&self) -> u64 { self.header.frame_count }
+    pub fn frames_emitted(&self) -> u64 { self.frames_emitted }
+
+    /// Return the next available reconstructed PCM block. The payload is read
+    /// in bounded chunks; the decoder retains less than one stereo symbol frame.
+    pub fn read_next_block(
+        &mut self, payload_chunk_bytes: usize,
+    ) -> Result<Option<StereoPcmBlock>, DecoderError> {
+        if self.finished { return Ok(None); }
+        if payload_chunk_bytes == 0 { return Err(DecoderError::InvalidChunkSize); }
+        let mut buffer = vec![0u8; payload_chunk_bytes.min(16 * 1024 * 1024)];
+        loop {
+            let reader = self.reader.as_mut().ok_or(DecoderError::AlreadyFinished)?;
+            let count = reader.read_payload_chunk(&mut buffer)?;
+            if count == 0 {
+                self.unpacker.finish()?;
+                if !self.symbol_buffer.is_empty() {
+                    return Err(DecoderError::SymbolFrameMismatch);
+                }
+                let reader = self.reader.take().ok_or(DecoderError::AlreadyFinished)?;
+                let _source = reader.finish()?;
+                let left_tail = self.left_reconstructor.flush()?.samples;
+                let right_tail = self.right_reconstructor.flush()?.samples;
+                let block = self.emit_reconstructed(left_tail, right_tail)?;
+                if self.frames_emitted != self.header.frame_count {
+                    return Err(DecoderError::FrameCountMismatch);
+                }
+                self.finished = true;
+                return if block.left.is_empty() { Ok(None) } else { Ok(Some(block)) };
+            }
+
+            let symbols = self.unpacker.push(&buffer[..count])?;
+            self.symbol_buffer.extend(symbols);
+            let complete_symbols = (self.symbol_buffer.len() / self.frame_symbols) * self.frame_symbols;
+            if complete_symbols == 0 { continue; }
+
+            let complete_frames = complete_symbols / self.frame_symbols;
+            let channel_symbols = self.frame_symbols / 2;
+            let mut left_symbols = Vec::with_capacity(complete_frames * channel_symbols);
+            let mut right_symbols = Vec::with_capacity(complete_frames * channel_symbols);
+            for frame in self.symbol_buffer[..complete_symbols].chunks_exact(self.frame_symbols) {
+                left_symbols.extend_from_slice(&frame[..channel_symbols]);
+                right_symbols.extend_from_slice(&frame[channel_symbols..]);
+            }
+            self.symbol_buffer.drain(..complete_symbols);
+            let left = self.left_reconstructor.process(&left_symbols)?.samples;
+            let right = self.right_reconstructor.process(&right_symbols)?.samples;
+            let block = self.emit_reconstructed(left, right)?;
+            if !block.left.is_empty() { return Ok(Some(block)); }
+        }
+    }
+
+    fn emit_reconstructed(
+        &mut self, left: Vec<f64>, right: Vec<f64>,
+    ) -> Result<StereoPcmBlock, DecoderError> {
+        if left.len() != right.len() { return Err(DecoderError::FrameCountMismatch); }
+        let drop = self.delay_remaining.min(left.len());
+        self.delay_remaining -= drop;
+        let remaining = self.header.frame_count.checked_sub(self.frames_emitted)
+            .ok_or(DecoderError::FrameCountMismatch)?;
+        let remaining = usize::try_from(remaining).map_err(|_| DecoderError::FrameCountMismatch)?;
+        let available = left.len() - drop;
+        let take = available.min(remaining);
+        let out_left = left[drop..drop + take].to_vec();
+        let out_right = right[drop..drop + take].to_vec();
+        self.frames_emitted = self.frames_emitted.checked_add(take as u64)
+            .ok_or(DecoderError::FrameCountMismatch)?;
+        Ok(StereoPcmBlock { left: out_left, right: out_right })
+    }
+
+    /// Convenience whole-file decode, built on the same bounded streaming path.
+    pub fn decode_all(mut self) -> Result<StereoPcmFile, DecoderError> {
+        let mut left = Vec::new();
+        let mut right = Vec::new();
+        while let Some(block) = self.read_next_block(64 * 1024)? {
+            left.extend(block.left);
+            right.extend(block.right);
+        }
+        if left.len() as u64 != self.header.frame_count || right.len() as u64 != self.header.frame_count {
+            return Err(DecoderError::FrameCountMismatch);
+        }
+        Ok(StereoPcmFile {
+            sample_rate: self.header.sample_rate,
+            bit_depth: self.header.bit_depth,
+            frame_count: self.header.frame_count,
+            metadata: self.metadata,
+            left, right,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dsp::{design_interpolator_for_rate, StereoDsp};
+    use crate::encoder::BdsEncoder;
+    use crate::Profile;
+    use std::io::Cursor;
+
+    fn encoded(profile: Profile, rate: u32, frames: usize) -> (Vec<u8>, Vec<f64>, Vec<f64>) {
+        let left: Vec<f64> = (0..frames).map(|i| 0.23 * (2.0 * std::f64::consts::PI * 7.0 * i as f64 / frames as f64).sin()).collect();
+        let right: Vec<f64> = (0..frames).map(|i| 0.17 * (2.0 * std::f64::consts::PI * 11.0 * i as f64 / frames as f64 + 0.2).sin()).collect();
+        let metadata = serde_json::json!({"source":{"kind":"decoder-regression"}});
+        let mut encoder = BdsEncoder::new(profile, rate, 24, frames as u64, metadata).unwrap();
+        encoder.process(&left, &right).unwrap();
+        (encoder.finalize().unwrap(), left, right)
+    }
+
+    #[test]
+    fn decoder_emits_exact_frames_for_short_and_long_bds4_bds8_files() {
+        for (profile, rate) in [(Profile::Bds4, 44_100), (Profile::Bds8, 48_000)] {
+            for frames in [3usize, 257] {
+                let (bytes, _, _) = encoded(profile, rate, frames);
+                let mut decoder = BdsStreamDecoder::new(Cursor::new(bytes.clone())).unwrap();
+                let mut left = Vec::new();
+                let mut right = Vec::new();
+                while let Some(block) = decoder.read_next_block(7).unwrap() {
+                    left.extend(block.left);
+                    right.extend(block.right);
+                }
+                assert_eq!(left.len(), frames);
+                assert_eq!(right.len(), frames);
+                assert!(left.iter().chain(&right).all(|value| value.is_finite()));
+                assert!(left.iter().any(|value| value.abs() > 1e-4));
+                assert!(right.iter().any(|value| value.abs() > 1e-4));
+
+                let whole = BdsStreamDecoder::new(Cursor::new(bytes)).unwrap().decode_all().unwrap();
+                assert_eq!(whole.left, left);
+                assert_eq!(whole.right, right);
+                assert_eq!(whole.frame_count, frames as u64);
+            }
+        }
+    }
+
+    #[test]
+    fn decoder_rejects_crc_corruption() {
+        let (mut bytes, _, _) = encoded(Profile::Bds4, 44_100, 257);
+        let payload_offset = 44 + u32::from_le_bytes(bytes[40..44].try_into().unwrap()) as usize;
+        bytes[payload_offset + 2] ^= 0x01;
+        let mut decoder = BdsStreamDecoder::new(Cursor::new(bytes)).unwrap();
+        let mut error = None;
+        loop {
+            match decoder.read_next_block(19) {
+                Ok(Some(_)) => continue,
+                Ok(None) => break,
+                Err(value) => { error = Some(value); break; }
+            }
+        }
+        assert!(matches!(error, Some(DecoderError::Container(ContainerError::Checksum(_)))));
+    }
+
+    #[test]
+    fn decoder_matches_delay_trimmed_full_dsp_reference() {
+        let (bytes, left, right) = encoded(Profile::Bds4, 44_100, 257);
+        let decoded = BdsStreamDecoder::new(Cursor::new(bytes)).unwrap().decode_all().unwrap();
+        let mut reference = StereoDsp::new(Profile::Bds4, 44_100, None, None).unwrap();
+        let first = reference.process(&left, &right).unwrap();
+        let tail = reference.flush().unwrap();
+        let design = design_interpolator_for_rate(32, 44_100, None, None, 80.0).unwrap();
+        let delay_frames = (design.group_delay_output_samples as usize) / 32;
+        let mut expected_left = first.left_pcm;
+        expected_left.extend(tail.left_pcm);
+        let mut expected_right = first.right_pcm;
+        expected_right.extend(tail.right_pcm);
+        let start = delay_frames * 2;
+        assert!(expected_left.len() >= start + left.len());
+        assert!(expected_right.len() >= start + right.len());
+        assert!(decoded.left.iter().zip(&expected_left[start..start + left.len()])
+            .all(|(a,b)| (a-b).abs() < 1e-12));
+        assert!(decoded.right.iter().zip(&expected_right[start..start + right.len()])
+            .all(|(a,b)| (a-b).abs() < 1e-12));
+    }
+}
