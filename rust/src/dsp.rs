@@ -110,7 +110,12 @@ fn design_interpolator(
         return Err(DspError::InvalidFirEdges);
     }
     let mut order = order_f as usize;
-    if order % 2 != 0 { order += 1; }
+    // Align linear-phase delay to whole PCM frames for finite-file trimming.
+    let quantum = osr.checked_mul(2).ok_or(DspError::StateOverflow)?;
+    let remainder = order % quantum;
+    if remainder != 0 {
+        order = order.checked_add(quantum - remainder).ok_or(DspError::StateOverflow)?;
+    }
     let count = order.checked_add(1).ok_or(DspError::StateOverflow)?;
     let mid = order as f64 / 2.0;
     let beta = kaiser_beta(attenuation_db);
@@ -378,16 +383,25 @@ pub struct StereoEncoder {
     left_encoder: ChannelEncoder,
     right_encoder: ChannelEncoder,
     input_frames_processed: u64,
+    delay_symbols: usize,
+    delay_remaining: usize,
     flushed: bool,
 }
 impl StereoEncoder {
     pub fn new(profile: Profile, rate: u32, cutoff: Option<f64>, transition: Option<f64>) -> Result<Self, DspError> {
+        let left_encoder = ChannelEncoder::new(profile, rate, cutoff, transition)?;
+        let right_encoder = ChannelEncoder::new(profile, rate, cutoff, transition)?;
+        let osr = profile.osr() as usize;
+        let delay = left_encoder.design.group_delay_output_samples;
+        if !delay.is_finite() || delay < 0.0 || delay.fract() != 0.0
+            || (delay as usize) % osr != 0
+            || right_encoder.design.group_delay_output_samples != delay {
+            return Err(DspError::InvalidFirEdges);
+        }
+        let delay_symbols = delay as usize;
         Ok(Self {
-            profile,
-            osr: profile.osr() as usize,
-            left_encoder: ChannelEncoder::new(profile, rate, cutoff, transition)?,
-            right_encoder: ChannelEncoder::new(profile, rate, cutoff, transition)?,
-            input_frames_processed: 0,
+            profile, osr, left_encoder, right_encoder,
+            input_frames_processed: 0, delay_symbols, delay_remaining: delay_symbols,
             flushed: false,
         })
     }
@@ -395,6 +409,7 @@ impl StereoEncoder {
         self.left_encoder.reset();
         self.right_encoder.reset();
         self.input_frames_processed = 0;
+        self.delay_remaining = self.delay_symbols;
         self.flushed = false;
     }
     pub fn profile(&self) -> Profile { self.profile }
@@ -415,14 +430,23 @@ impl StereoEncoder {
         }
         let next_frames = self.input_frames_processed.checked_add(left.len() as u64)
             .ok_or(DspError::StateOverflow)?;
-        let left_symbols = self.left_encoder.process(left)?;
-        let right_symbols = self.right_encoder.process(right)?;
+        let left_all = self.left_encoder.process(left)?;
+        let right_all = self.right_encoder.process(right)?;
         let expected = left.len().checked_mul(self.osr).ok_or(DspError::StateOverflow)?;
-        if left_symbols.len() != expected || right_symbols.len() != expected {
+        if left_all.len() != expected || right_all.len() != expected {
             return Err(DspError::OutputFrameMismatch);
         }
-        let mut interleaved = Vec::with_capacity(expected.checked_mul(2).ok_or(DspError::StateOverflow)?);
-        for frame in 0..left.len() {
+        let discard = self.delay_remaining.min(expected);
+        if discard % self.osr != 0 { return Err(DspError::OutputFrameMismatch); }
+        self.delay_remaining -= discard;
+        let left_symbols = &left_all[discard..];
+        let right_symbols = &right_all[discard..];
+        if left_symbols.len() != right_symbols.len() || left_symbols.len() % self.osr != 0 {
+            return Err(DspError::OutputFrameMismatch);
+        }
+        let output_frames = left_symbols.len() / self.osr;
+        let mut interleaved = Vec::with_capacity(left_symbols.len().checked_mul(2).ok_or(DspError::StateOverflow)?);
+        for frame in 0..output_frames {
             let start = frame * self.osr;
             let end = start + self.osr;
             interleaved.extend_from_slice(&left_symbols[start..end]);
@@ -432,23 +456,31 @@ impl StereoEncoder {
         Ok(interleaved)
     }
 
-    /// Drain interpolation history as interleaved symbols without PCM reconstruction.
+    /// Discard startup interpolation latency and append the matching FIR tail.
+    /// The resulting symbol count is exactly input_frames × OSR × 2.
     pub fn flush(&mut self) -> Result<Vec<i8>, DspError> {
         if self.flushed { return Ok(Vec::new()); }
-        let drain = self.left_encoder.history_len();
-        if drain != self.right_encoder.history_len() { return Err(DspError::OutputFrameMismatch); }
-        let zeros = vec![0.0; drain];
-        let left_symbols = self.left_encoder.process(&zeros)?;
-        let right_symbols = self.right_encoder.process(&zeros)?;
-        if left_symbols.len() != drain * self.osr || right_symbols.len() != drain * self.osr {
+        let drain_frames = self.delay_symbols / self.osr;
+        let zeros = vec![0.0; drain_frames];
+        let left_all = self.left_encoder.process(&zeros)?;
+        let right_all = self.right_encoder.process(&zeros)?;
+        let drain_symbols = drain_frames.checked_mul(self.osr).ok_or(DspError::StateOverflow)?;
+        if left_all.len() != drain_symbols || right_all.len() != drain_symbols {
             return Err(DspError::OutputFrameMismatch);
         }
-        let mut interleaved = Vec::with_capacity(drain * self.osr * 2);
-        for frame in 0..drain {
-            let start = frame * self.osr;
+        let tail_symbols = self.delay_symbols - self.delay_remaining;
+        let tail_start = self.delay_remaining;
+        let tail_end = tail_start.checked_add(tail_symbols).ok_or(DspError::StateOverflow)?;
+        if tail_end != self.delay_symbols || tail_end > drain_symbols {
+            return Err(DspError::OutputFrameMismatch);
+        }
+        let tail_frames = tail_symbols / self.osr;
+        let mut interleaved = Vec::with_capacity(tail_symbols.checked_mul(2).ok_or(DspError::StateOverflow)?);
+        for frame in 0..tail_frames {
+            let start = tail_start + frame * self.osr;
             let end = start + self.osr;
-            interleaved.extend_from_slice(&left_symbols[start..end]);
-            interleaved.extend_from_slice(&right_symbols[start..end]);
+            interleaved.extend_from_slice(&left_all[start..end]);
+            interleaved.extend_from_slice(&right_all[start..end]);
         }
         self.flushed = true;
         Ok(interleaved)
@@ -803,4 +835,28 @@ mod tests {
         assert!(matches!(dsp.process(&[0.0], &[]), Err(DspError::StereoLengthMismatch)));
         assert!(matches!(dsp.process(&[f64::NAN], &[0.0]), Err(DspError::NonFiniteInput)));
     }
+    #[test]
+    fn finite_stereo_encoder_compensates_delay_and_is_chunk_invariant() {
+        for (profile, rate) in [(Profile::Bds4, 44_100), (Profile::Bds8, 48_000)] {
+            for frames in [3usize, 257] {
+                let osr = profile.osr() as usize;
+                let left: Vec<f64> = (0..frames).map(|i| 0.2 * (2.0 * std::f64::consts::PI * 13.0 * i as f64 / frames as f64).sin()).collect();
+                let right: Vec<f64> = (0..frames).map(|i| 0.15 * (2.0 * std::f64::consts::PI * 7.0 * i as f64 / frames as f64 + 0.31).sin()).collect();
+                let mut whole = StereoEncoder::new(profile, rate, None, None).unwrap();
+                assert_eq!(whole.delay_symbols % osr, 0);
+                let mut expected = whole.process(&left, &right).unwrap();
+                expected.extend(whole.flush().unwrap());
+                assert_eq!(expected.len(), frames * osr * 2);
+                assert!(whole.flush().unwrap().is_empty());
+                let mut chunked = StereoEncoder::new(profile, rate, None, None).unwrap();
+                let mut actual = Vec::new();
+                for start in 0..frames {
+                    actual.extend(chunked.process(&left[start..start + 1], &right[start..start + 1]).unwrap());
+                }
+                actual.extend(chunked.flush().unwrap());
+                assert_eq!(actual, expected);
+            }
+        }
+    }
+
 }

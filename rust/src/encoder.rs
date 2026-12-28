@@ -117,9 +117,13 @@ impl BdsEncoder {
         if self.processed_frames != self.declared_frames {
             return Err(EncoderError::FrameCountMismatch);
         }
-        let tail = self.packer.finish()
+        let drain_symbols = self.dsp.flush()?;
+        let drain_bytes = self.packer.push(&drain_symbols)
             .map_err(|e| EncoderError::Dsp(DspError::Modulator(e)))?;
         let writer = self.writer.as_mut().ok_or(EncoderError::AlreadyFinalized)?;
+        writer.write_payload(&drain_bytes)?;
+        let tail = self.packer.finish()
+            .map_err(|e| EncoderError::Dsp(DspError::Modulator(e)))?;
         writer.write_payload(&tail.bytes)?;
         let writer = self.writer.take().ok_or(EncoderError::AlreadyFinalized)?;
         Ok(writer.finalize()?.into_inner())
@@ -135,6 +139,7 @@ pub struct BdsStreamEncoder {
     declared_frames: u64,
     processed_frames: u64,
     profile: Profile,
+    dsp_flushed: bool,
 }
 impl BdsStreamEncoder {
     pub fn new(
@@ -155,7 +160,7 @@ impl BdsStreamEncoder {
         )?;
         Ok(Self {
             dsp, packer: TernaryPacker::new(), writer,
-            declared_frames: frame_count, processed_frames: 0, profile,
+            declared_frames: frame_count, processed_frames: 0, profile, dsp_flushed: false,
         })
     }
 
@@ -182,18 +187,35 @@ impl BdsStreamEncoder {
         Ok(bytes)
     }
 
-    /// Return final header bytes followed by any final partial radix-3 payload byte.
-    /// The caller appends the tail and patches the header at offset zero.
+    /// Drain interpolation latency and append the matching FIR tail. Call before
+    /// stats_json() in browser workflows so telemetry includes the final symbols.
+    pub fn flush_dsp(&mut self) -> Result<Vec<u8>, EncoderError> {
+        if self.processed_frames != self.declared_frames {
+            return Err(EncoderError::FrameCountMismatch);
+        }
+        if self.dsp_flushed { return Ok(Vec::new()); }
+        let symbols = self.dsp.flush()?;
+        let bytes = self.packer.push(&symbols)
+            .map_err(|e| EncoderError::Dsp(DspError::Modulator(e)))?;
+        self.writer.write_payload(&bytes)?;
+        self.dsp_flushed = true;
+        Ok(bytes)
+    }
+
+    /// Return the final header followed by any not-yet-emitted drain/padding bytes.
+    /// The caller appends these bytes and patches the header at offset zero.
     pub fn finalize(mut self) -> Result<Vec<u8>, EncoderError> {
         if self.processed_frames != self.declared_frames {
             return Err(EncoderError::FrameCountMismatch);
         }
+        let drain_bytes = if self.dsp_flushed { Vec::new() } else { self.flush_dsp()? };
         let tail = self.packer.finish()
             .map_err(|e| EncoderError::Dsp(DspError::Modulator(e)))?;
         self.writer.write_payload(&tail.bytes)?;
         let header = self.writer.finalize()?;
-        let mut result = Vec::with_capacity(header.len() + tail.bytes.len());
+        let mut result = Vec::with_capacity(header.len() + drain_bytes.len() + tail.bytes.len());
         result.extend_from_slice(&header);
+        result.extend_from_slice(&drain_bytes);
         result.extend_from_slice(&tail.bytes);
         Ok(result)
     }

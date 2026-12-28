@@ -68,3 +68,5 @@
 - The browser WAV encoder streams to a selected file or temporary OPFS file; a 256 MiB Blob-memory fallback remains for browsers without either API. Cross-browser and long-file testing is still required.
 - Python reference performance is not real-time. Rust throughput must be judged from the current benchmark matrix.
 - Successful compilation, container parsing, and CRC validation do not prove audio transparency or bit-perfect playback.
+
+- Corrected finite-file interpolation timing in the production Rust encoder: startup FIR delay is removed, the matching tail is appended, and exact BDS1 symbol geometry is retained. Buffered and streaming paths share the same drain; the WASM worker drains before final statistics and writes those bounded bytes to the selected file/OPFS spool.

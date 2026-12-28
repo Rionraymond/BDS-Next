@@ -62,3 +62,7 @@ Each profile requires:
 - playback tests at supported rates.
 
 Do not claim bit-exact parity with earlier BDS encoders unless fixtures prove it. Do not claim lossless or bit-perfect operation without evidence.
+
+## 7. Finite-file interpolation timing
+
+The production symbol encoder discards the known linear-phase interpolation startup delay and appends the matching FIR tail before finalizing the Radix-3 payload. The FIR group delay is aligned to a whole PCM frame so the legacy frame/channel/phase ordering remains unchanged. The encoder emits exactly frame_count × channels × OSR symbols; the final partial Radix-3 byte uses neutral padding only. Streaming callers may call flush_dsp() before collecting final telemetry; finalize() performs the drain automatically when it has not already been called.

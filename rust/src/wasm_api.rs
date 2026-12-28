@@ -139,6 +139,13 @@ impl WasmBdsStreamEncoder {
             .map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
+    /// Drain finite-stream interpolation latency before collecting final statistics.
+    pub fn flush_dsp(&mut self) -> Result<Vec<u8>, JsValue> {
+        let encoder = self.inner.as_mut()
+            .ok_or_else(|| JsValue::from_str("encoder is finalized or aborted"))?;
+        encoder.flush_dsp().map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
     pub fn stats_json(&self) -> Result<String, JsValue> {
         let encoder = self.inner.as_ref()
             .ok_or_else(|| JsValue::from_str("encoder is finalized or aborted"))?;

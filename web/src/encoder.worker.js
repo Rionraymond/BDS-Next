@@ -122,6 +122,12 @@ async function encode({ file, requestedProfile, outputHandle }) {
       return;
     }
 
+    const interpolationTail = encoder.flush_dsp();
+    if (writable) {
+      if (interpolationTail.byteLength) await writable.write(interpolationTail);
+    } else if (interpolationTail.byteLength) {
+      chunks.push(interpolationTail);
+    }
     const stats = JSON.parse(encoder.stats_json());
     const finalParts = encoder.finalize();
     const finalHeader = finalParts.subarray(0, 44);

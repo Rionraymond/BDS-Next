@@ -62,6 +62,8 @@ for (const [start, end] of [[0, 1], [1, 127], [127, frames]]) {
   const payload = stream.process(left.subarray(start, end), right.subarray(start, end));
   if (payload.byteLength) streamParts.push(payload);
 }
+const streamTail = stream.flush_dsp();
+if (streamTail.byteLength) streamParts.push(streamTail);
 const streamStats = JSON.parse(stream.stats_json());
 if (streamStats.processed_frames !== frames) throw new Error("stream frame statistics mismatch");
 const streamFinalParts = stream.finalize();
