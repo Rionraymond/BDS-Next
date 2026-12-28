@@ -40,7 +40,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let throughput = frames as f64 / elapsed;
     let real_time_factor = throughput / rate as f64;
     println!(
-        "{{\"profile\":\"{}\",\"sample_rate_hz\":{},\"source_frames\":{},\"chunk_frames\":{},\"elapsed_seconds\":{:.6},\"source_frames_per_second\":{:.2},\"real_time_factor\":{:.6},\"stereo_symbols_processed\":{}}}",
+        "{{\"profile\":\"{}\",\"sample_rate_hz\":{},\"source_frames\":{},\"CHUNK_FRAMES\":{},\"elapsed_seconds\":{:.6},\"source_frames_per_second\":{:.2},\"real_time_factor\":{:.6},\"stereo_symbols_processed\":{}}}",
         args[1], rate, frames, CHUNK_FRAMES, elapsed, throughput, real_time_factor, processed
     );
     Ok(())
