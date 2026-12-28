@@ -208,7 +208,7 @@ impl PolyphaseInterpolator {
             osr, phase_taps, history, history_len, write_index: 0, frames_processed: 0,
         })
     }
-    pub fn history_len(&self) -> usize { self.history_len }
+    pub fn history_len(&self) -> usize { self.history_len.saturating_sub(1) }
     pub fn reset(&mut self) {
         self.history.fill(0.0);
         self.write_index = 0;
