@@ -159,3 +159,12 @@ After each completed roadmap step, update this file with date, commit, implement
 - Exposed sample rate and optional cutoff/transition settings through mono and stereo reference pipelines.
 - Added deterministic tests for 44.1 kHz through 1.536 MHz source-rate Nyquist mapping, explicit cutoff handling, and invalid edge rejection.
 - This is an experimental interpolation-design policy only. End-to-end reconstruction, spectral fidelity, alias rejection, modulator noise, and performance remain to be measured before production use. BDS1 v1 .bds and BDS4/BDS8 OSR assignments are unchanged.
+
+
+### Experimental reconstruction/decimation reference (2026-12-28)
+- Added `tools/reconstruction_reference.py`: a stateful, bounded-ring-buffer linear-phase FIR stage that accepts ternary symbols, applies a unity-DC low-pass response, and decimates by OSR to the source PCM rate.
+- Added explicit anti-alias transition feasibility. A finite FIR cannot maintain a flat passband through PCM Nyquist and also transition to a stopband there. With no trusted source cutoff, the reference reserves 10% of Nyquist for transition (90% Nyquist passband, Nyquist stopband). Explicit cutoffs are accepted only when their transition ends at or below Nyquist; impossible configurations are rejected.
+- Exposed FIR group delay, decimation phase, and residual delay rather than silently claiming perfect time alignment. The stage preserves state across arbitrary input chunks and can be reset deterministically.
+- Added tests for unity DC gain, output count, explicit cutoff geometry, Nyquist-boundary rejection, chunk continuity, reset behavior, and invalid non-ternary inputs.
+- Documented the reconstruction policy and limitations in `docs/RECONSTRUCTION_FILTER.md`. This stage is still a reference component: it does not parse BDS1 v1 payloads, and no end-to-end spectral, alias-rejection, in-band-noise, or real-time performance claim is established.
+- Next: validate the new tests in CI, then add frequency-response/alias measurements and integrate the complete interpolation → modulator → reconstruction reference for coherent tone and swept-signal evaluation.
