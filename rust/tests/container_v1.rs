@@ -179,6 +179,10 @@ fn streaming_reader_rejects_truncated_payload() {
 
     let mut bytes = minimal_valid_bdsn();
     bytes.pop();
+    put_u64(&mut bytes, 84, bytes.len() as u64);
+    let mut header = bytes[..160].to_vec();
+    header[104..108].fill(0);
+    put_u32(&mut bytes, 104, crc32(&header));
     let mut reader = BdsnStreamReader::new(Cursor::new(bytes)).unwrap();
     let mut payload = [0u8; 13];
     assert!(reader.read_next_chunk(&mut payload).is_err());
