@@ -136,3 +136,13 @@ After each completed roadmap step, update this file with date, commit, implement
 - Follow-up hardening: added a persistent `TernaryModulator` context so loop-filter state survives chunk boundaries; added a true contiguous-versus-three-chunk symbol and state-diagnostic equivalence test. This remains a single-stream reference context; stereo channel orchestration and reset/checkpoint semantics still need dedicated integration tests.
 
 - Added an experimental one-channel pipeline joining the profile-specific polyphase FIR to the persistent ternary modulator. Tests exercise BDS4/BDS8 output counts and ternary alphabet, overload checks on coherent tones, irregular chunk equivalence, and reset reproducibility. This chain still lacks packing, stereo orchestration, reconstruction, and spectral-quality validation.
+
+## Container direction correction — existing BDS1 v1 retained (2026-12-28)
+
+- User explicitly instructed that BDS-Next must keep the established .bds file format rather than introduce .bdsn. This supersedes the earlier BDSN v1 container work in this log. BDSN is abandoned and must not be revived or used for output.
+- Recovered the exact legacy BDS1 v1 layout from the user's prior BDS v5.2/v5.5 project artifact: 44-byte little-endian header; fields at offsets 0 magic BDS1, 4 version u16, 6 header size u16, 8 sample rate u32, 12 bit depth u8, 13 channels u8, 14 OSR u16, 16 reserved u32, 20 frame count u64, 28 payload size u64, 36 payload CRC32 u32, and 40 metadata size u32. UTF-8 JSON object metadata (maximum 1 MiB) follows, then one contiguous Radix-3 payload. CRC32 covers payload bytes only.
+- Replaced the Rust BDSN parser/writer/reader with BDS1 v1 implementations. The existing 44-byte header, JSON metadata, five-trit-per-byte packing, neutral final padding, payload-only CRC32, and .bds extension are retained. OSR32 identifies BDS4; OSR64 identifies BDS8 using the existing header field.
+- Internal DSP may continue to process bounded chunks, but those blocks do not become file-level chunks. The final .bds payload remains contiguous and has no BDCH chunk headers or BDIX seek index.
+- Updated README, format specification, architecture, encoder requirements, DSP notes, and Rust crate naming to target BDS1 v1. Removed the BDSN specification and obsolete BDSN-only Rust modules.
+- Compatibility caveat: older BDS readers that hard-code OSR32 may reject BDS8 files even though the file layout remains BDS1 v1. BDS8 requires an updated decoder that accepts OSR64. Legacy BDS4 files retain the original layout.
+- Validation is pending GitHub Actions for this migration. Do not mark this migration complete until formatting, Rust tests, Clippy, and the Python DSP suite pass.
