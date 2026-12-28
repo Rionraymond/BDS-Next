@@ -417,6 +417,7 @@ impl StereoEncoder {
     pub fn left_stats(&self) -> &ModulatorStats { self.left_encoder.stats() }
     pub fn right_stats(&self) -> &ModulatorStats { self.right_encoder.stats() }
     pub fn input_frames_processed(&self) -> u64 { self.input_frames_processed }
+    pub fn interpolator_design(&self) -> &FirDesign { &self.left_encoder.design }
 
     /// Causal interpolation FIR group delay, expressed in source PCM frames.
     pub fn interpolation_delay_input_samples(&self) -> f64 {

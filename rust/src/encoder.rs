@@ -67,10 +67,25 @@ fn prepare_metadata(profile: Profile, mut metadata: Value, dsp: &StereoEncoder) 
         "interpolator_advance_frames": dsp.interpolation_drop_frames(),
         "interpolator_residual_delay_input_samples": dsp.interpolation_residual_delay_samples(),
     });
+    let design = dsp.interpolator_design();
+    let filter = serde_json::json!({
+        "design": "kaiser-windowed-sinc",
+        "revision": 2,
+        "source_cutoff_hz": design.source_cutoff_hz,
+        "transition_hz": design.transition_hz,
+        "attenuation_target_db": design.attenuation_target_db,
+        "tap_count": design.taps.len(),
+        "group_delay_output_samples": design.group_delay_output_samples
+    });
     if let Some(existing) = object.get("latency") {
         if existing != &latency { return Err(EncoderError::InvalidMetadata); }
     } else {
         object.insert("latency".to_owned(), latency);
+    }
+    if let Some(existing) = object.get("interpolator_filter") {
+        if existing != &filter { return Err(EncoderError::InvalidMetadata); }
+    } else {
+        object.insert("interpolator_filter".to_owned(), filter);
     }
     Ok(metadata)
 }

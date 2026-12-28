@@ -15,6 +15,7 @@ pub enum DecoderError {
     SymbolFrameMismatch,
     FrameCountMismatch,
     AlreadyFinished,
+    FilterMetadataMismatch,
 }
 impl std::fmt::Display for DecoderError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -27,6 +28,7 @@ impl std::fmt::Display for DecoderError {
             Self::SymbolFrameMismatch => write!(f, "BDS symbol stream ended inside a stereo PCM frame"),
             Self::FrameCountMismatch => write!(f, "BDS decoder did not emit the declared PCM frame count"),
             Self::AlreadyFinished => write!(f, "BDS decoder input is already finalized"),
+            Self::FilterMetadataMismatch => write!(f, "BDS interpolator filter metadata is missing or inconsistent"),
         }
     }
 }
@@ -73,7 +75,32 @@ impl<R: Read + Seek> BdsStreamDecoder<R> {
         let header = reader.header.clone();
         let metadata = reader.metadata.clone();
         let osr = header.osr as usize;
-        let design = design_interpolator_for_rate(osr, header.sample_rate, None, None, 80.0)?;
+        let design = if let Some(filter) = metadata.get("interpolator_filter") {
+            if filter.get("design").and_then(Value::as_str) != Some("kaiser-windowed-sinc")
+                || filter.get("revision").and_then(Value::as_u64) != Some(2) {
+                return Err(DecoderError::FilterMetadataMismatch);
+            }
+            let cutoff = filter.get("source_cutoff_hz").and_then(Value::as_f64)
+                .ok_or(DecoderError::FilterMetadataMismatch)?;
+            let transition = filter.get("transition_hz").and_then(Value::as_f64)
+                .ok_or(DecoderError::FilterMetadataMismatch)?;
+            let attenuation = filter.get("attenuation_target_db").and_then(Value::as_f64)
+                .ok_or(DecoderError::FilterMetadataMismatch)?;
+            let design = design_interpolator_for_rate(
+                osr, header.sample_rate, Some(cutoff), Some(transition), attenuation,
+            )?;
+            let tap_count = filter.get("tap_count").and_then(Value::as_u64)
+                .ok_or(DecoderError::FilterMetadataMismatch)?;
+            let group_delay = filter.get("group_delay_output_samples").and_then(Value::as_f64)
+                .ok_or(DecoderError::FilterMetadataMismatch)?;
+            if tap_count != design.taps.len() as u64
+                || (group_delay - design.group_delay_output_samples).abs() > 1e-9 {
+                return Err(DecoderError::FilterMetadataMismatch);
+            }
+            design
+        } else {
+            design_interpolator_for_rate(osr, header.sample_rate, None, None, 80.0)?
+        };
         let delay_symbols_f = design.group_delay_output_samples;
         if !delay_symbols_f.is_finite() || delay_symbols_f < 0.0 || delay_symbols_f.fract() != 0.0 {
             return Err(DecoderError::DelayNotFrameAligned);
@@ -226,6 +253,8 @@ mod tests {
                 assert_eq!(whole.left, left);
                 assert_eq!(whole.right, right);
                 assert_eq!(whole.frame_count, frames as u64);
+                assert_eq!(whole.metadata["interpolator_filter"]["design"], "kaiser-windowed-sinc");
+                assert_eq!(whole.metadata["interpolator_filter"]["revision"], 2);
             }
         }
     }
