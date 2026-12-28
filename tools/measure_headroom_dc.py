@@ -134,6 +134,7 @@ def run_matrix(frames: int = 512, warmup: int = 256) -> dict:
         ("BDS4", 44_100, None),
         ("BDS8", 48_000, None),
         ("BDS8", 48_000, BDS8_EF2_LEAK_099),
+        ("BDS8", 48_000, BDS8_EF2_ADAPTIVE_LEAK),
     )
     stimuli = ("silence", "dc", "near_full_scale_sine", "near_full_scale_step")
     cases = [

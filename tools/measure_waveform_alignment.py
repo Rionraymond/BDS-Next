@@ -127,14 +127,16 @@ def main() -> None:
     parser.add_argument("--warmup", type=int, default=512)
     args = parser.parse_args()
     cases = [
-        *(run_case(profile, rate, signal, args.frames, args.warmup)
-          for profile, rate in (("BDS4", 44100), ("BDS8", 48000))
-          for signal in ("multitone", "chirp")),
-        *(run_case("BDS8", 48000, signal, args.frames, args.warmup,
-                   config_override=BDS8_EF2_LEAK_099)
-        cases.append(run_case("BDS8", 48_000, signal, frames, warmup, BDS8_EF2_ADAPTIVE_LEAK))
-          for signal in ("multitone", "chirp")),
+        run_case(profile, rate, signal, args.frames, args.warmup)
+        for profile, rate in (("BDS4", 44100), ("BDS8", 48000))
+        for signal in ("multitone", "chirp")
     ]
+    for candidate in (BDS8_EF2_LEAK_099, BDS8_EF2_ADAPTIVE_LEAK):
+        cases.extend(
+            run_case("BDS8", 48000, signal, args.frames, args.warmup,
+                     config_override=candidate)
+            for signal in ("multitone", "chirp")
+        )
     print(json.dumps({
         "status": "experimental_delay_aligned_waveform_measurement",
         "warning": "Diagnostic only; no production fidelity or transparency claim.",

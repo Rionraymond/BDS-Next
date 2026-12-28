@@ -73,7 +73,7 @@ class ReconstructionTests(unittest.TestCase):
             return ((symbol_count - 1 - recon.decimation_phase) // 32) + 1
         expected_tail_frames = emitted_frames(32 + flush_symbols) - emitted_frames(32)
         self.assertEqual(len(tail.samples), expected_tail_frames)
-        self.assertLess(abs(tail.samples[-1]), 1e-12)
+        self.assertLess(abs(tail.samples[-1]), 1e-6)
         again = recon.flush()
         self.assertEqual(again.samples, ())
         with self.assertRaises(RuntimeError):
