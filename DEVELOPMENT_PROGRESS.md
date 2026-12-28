@@ -105,3 +105,14 @@ After each completed roadmap step, update this file with date, commit, implement
 - Added FIR symmetry, finite coefficient, DC gain, delay, and response regression tests.
 - GitHub Actions run 52275461474 was queued at the time of this update; do not treat the new FIR code as validated until the run completes.
 - Next: inspect CI, measure actual BDS4/BDS8 candidate tap counts and resource costs, then implement a polyphase reference path with impulse/constant/chunk-continuity tests before integrating any encoder.
+
+### FIR/polyphase reference and resource-estimation progress (2026-12-28)
+- Fixed a malformed escaped newline in `tools/fir_design.py` that prevented importing the FIR generator. GitHub Actions run `52276274363` passed Rust formatting/tests/Clippy and the Python reference suite after the fix.
+- Increased the FIR response FFT zero-padding to at least 16× the tap count, improving numerical sampling density around passband/stopband edges. Run `52276431559` passed the Python suite with this denser sweep.
+- The current exploratory 80 dB Kaiser candidates have 1,607 taps for OSR32 and 3,211 taps for OSR64; both are odd-length, symmetric, and normalized to DC gain equal to OSR. These counts are geometry-specific, not frozen production coefficients.
+- Added polyphase tests for direct-convolution equivalence, irregular chunk continuity, reset, impulse phase order/alignment, constant-input per-phase convergence, and frame counters. The first impulse assertion had a list/tuple comparison error; it was corrected. Run `52276507963` then passed formatting, Rust tests, Clippy, and all Python tests (including the new impulse/DC tests and resource estimator).
+- Added `tools/fir_cost.py` to estimate coefficient storage, per-channel history, MAC count/rate, output rate, group delay, and one-frame f64 output buffer size. Added `tools/test_fir_cost.py` to test rate scaling and profile geometry.
+- For the provisional 80 dB candidates at stereo 48 kHz, arithmetic estimates are 0.1543 GMAC/s for BDS4 and 0.3083 GMAC/s for BDS8. At BDS8 1.536 MHz input, the estimate rises to 9.864 GMAC/s stereo. These are operation-count estimates, not measured throughput or real-time capability.
+- Documented candidate resource estimates and limitations in `docs/FIR_CANDIDATE_DESIGN.md`. No filter has been approved or connected to a production encoder.
+- A further regression test was added for the default 80 dB dense response floor and is awaiting its own CI run.
+
