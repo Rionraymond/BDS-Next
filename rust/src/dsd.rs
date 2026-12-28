@@ -487,7 +487,7 @@ fn u64le(bytes: &[u8], offset: usize) -> u64 {
 fn advance_fractional_delay(
     samples: &[f64], delay_frames: f64, output_frames: usize,
 ) -> Result<Vec<f64>, DsdError> {
-    const HALF: isize = 8;
+    const HALF: isize = 24;
     if !delay_frames.is_finite() || delay_frames < 0.0 {
         return Err(DsdError::InvalidFilterEdges);
     }
@@ -751,16 +751,18 @@ mod tests {
     #[test]
     fn fractional_delay_advance_matches_known_delayed_sine() {
         let delay = 25.07482993197279;
-        let frequency = 0.10;
-        let samples: Vec<f64> = (0..1200).map(|i| {
-            (2.0 * PI * frequency * (i as f64 - delay)).sin()
-        }).collect();
-        let aligned = advance_fractional_delay(&samples, delay, 1024).unwrap();
-        let error_rms = (aligned.iter().enumerate().map(|(i, value)| {
-            let reference = (2.0 * PI * frequency * i as f64).sin();
-            (value - reference).powi(2)
-        }).sum::<f64>() / aligned.len() as f64).sqrt();
-        assert!(error_rms < 2e-5, "fractional delay RMS error {error_rms}");
+        for (frequency, tolerance) in [(0.10, 2e-5), (0.40, 5e-5)] {
+            let samples: Vec<f64> = (0..1200).map(|i| {
+                (2.0 * PI * frequency * (i as f64 - delay)).sin()
+            }).collect();
+            let aligned = advance_fractional_delay(&samples, delay, 1024).unwrap();
+            let error_rms = (aligned.iter().enumerate().map(|(i, value)| {
+                let reference = (2.0 * PI * frequency * i as f64).sin();
+                (value - reference).powi(2)
+            }).sum::<f64>() / aligned.len() as f64).sqrt();
+            assert!(error_rms < tolerance,
+                "fractional delay RMS error {error_rms} at {frequency} cycles/frame");
+        }
     }
 
     #[test]
