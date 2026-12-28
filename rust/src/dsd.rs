@@ -361,6 +361,8 @@ impl StereoDsdToPcm {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub type StereoDsdBitsBlock = (Vec<i8>, Vec<i8>);
+
 pub struct DsfInfo {
     pub sample_rate_hz: u32,
     pub sample_count_per_channel: u64,
@@ -447,7 +449,7 @@ impl<R: Read> DsfReader<R> {
 
     /// Read one DSF channel-block pair and return only the declared DSD bits.
     /// DSF padding bytes/bits in the final block are discarded.
-    pub fn read_next_bits_block(&mut self) -> Result<Option<(Vec<i8>, Vec<i8>)>, DsdError> {
+    pub fn read_next_bits_block(&mut self) -> Result<Option<StereoDsdBitsBlock>, DsdError> {
         if self.remaining_bits == 0 { return Ok(None); }
         if self.blocks_remaining == 0 { return Err(DsdError::TruncatedDsf); }
         let block_size = self.info.block_size_per_channel as usize;
