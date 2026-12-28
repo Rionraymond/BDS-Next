@@ -91,7 +91,7 @@ const player = new BdsRealtimePlayer({
     bufferElement.textContent = `Buffer ${queuedSeconds.toFixed(1)} s · ${underruns} underruns · CRC32 verified`;
   },
   onState: (state) => {
-    playButton.disabled = currentIndex < 0 || switching || (!state.active && !state.supported);
+    playButton.disabled = currentIndex < 0 || switching || state.loading || (!state.active && !state.supported);
     playButton.textContent = state.loading ? "…" : state.active && state.playing ? "Ⅱ" : "▶";
     playButton.setAttribute("aria-label", state.active && state.playing ? "Pause" : "Play");
     playButton.title = state.active && state.playing ? "Pause" : "Play";
