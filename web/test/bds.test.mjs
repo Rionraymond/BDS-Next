@@ -37,7 +37,7 @@ test("rejects invalid profile, payload geometry, metadata, and file length", () 
   const badSize = valid.bytes.slice();
   new DataView(badSize.buffer).setBigUint64(28, 1n, true);
   assert.throws(() => parseBdsHeader(badSize.subarray(0, 44), valid.metadataBytes, badSize.byteLength), /payload size/);
-  const badMetadata = new TextEncoder().encode(JSON.stringify({ profile: "BDS8", osr: 64 }));
+  const badMetadata = new TextEncoder().encode(JSON.stringify({ codec: "BDS", profile: "BDS8", osr: 64 }));
   assert.throws(() => parseBdsHeader(valid.bytes.subarray(0, 44), badMetadata, valid.bytes.byteLength), /metadata profile/);
   assert.throws(() => parseBdsHeader(valid.bytes.subarray(0, 44), valid.metadataBytes, valid.bytes.byteLength - 1), /declared size/);
 });
