@@ -102,7 +102,8 @@ For ordinary PCM:
 - encoded_pcm_rate records the actual rate entering the modulator;
 - source_bit_depth records the source precision;
 - encoded_bit_depth records the precision entering the modulator;
-- profile 4 is selected below 192,000 Hz; profile 8 is selected at or above 192,000 Hz.
+- profile 4 (BDS4/OSR32) is valid only from 44,100 through 96,000 Hz, inclusive;
+- profile 8 (BDS8/OSR64) is valid at any non-zero PCM rate, including rates at or below 96,000 Hz. The two profiles intentionally overlap from 44.1 through 96 kHz; profile choice is not inferred solely from the sample rate.
 
 For DSD/DSF-derived PCM:
 - source_kind is 2 and source_bit_depth is zero;
