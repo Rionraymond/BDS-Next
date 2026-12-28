@@ -4,7 +4,7 @@
 //! experimental; callers must not interpret successful encoding as quality
 //! certification.
 
-use crate::dsp::{DspError, StereoDsp, StereoEncoder};
+use crate::dsp::{DspError, StereoEncoder};
 use crate::modulator::{ModulatorStats, TernaryPacker};
 use crate::{BdsWriter, Error as ContainerError, Profile, WriterConfig};
 use serde_json::Value;
@@ -129,7 +129,7 @@ impl BdsEncoder {
 /// Encoder variant for browser/file-system streaming. It returns bounded payload
 /// blocks and a final header instead of retaining the complete .bds file in RAM.
 pub struct BdsStreamEncoder {
-    dsp: StereoDsp,
+    dsp: StereoEncoder,
     packer: TernaryPacker,
     writer: crate::BdsStreamWriter,
     declared_frames: u64,
@@ -148,7 +148,7 @@ impl BdsStreamEncoder {
             return Err(EncoderError::InvalidMetadata);
         }
         let metadata = prepare_metadata(profile, metadata)?;
-        let dsp = StereoDsp::new(profile, sample_rate, None, None)?;
+        let dsp = StereoEncoder::new(profile, sample_rate, None, None)?;
         let writer = crate::BdsStreamWriter::new(
             WriterConfig { sample_rate, bit_depth, channels: 2, profile, frame_count },
             &metadata,
