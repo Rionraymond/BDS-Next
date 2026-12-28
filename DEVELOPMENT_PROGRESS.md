@@ -59,7 +59,7 @@
 5. Validate the File System Access API and OPFS streaming paths in supported browsers; verify cancellation/error cleanup and long-file behavior while preserving the existing 44-byte BDS1 header and contiguous payload.
 6. Add DFF/DSDIFF and FLAC input, and complete DSD-derived 24-bit quantization/dither and inter-sample headroom policy. Browser DSF block streaming is now implemented but still requires cross-browser and long-file validation.
 7. Verify BDS1 interoperability with independent readers/writers and complete objective plus listening validation.
-8. Extend the experimental Rust BDS1 PCM decoder with boundary pre-roll handling, then port the validated stream decoder to WebAssembly/browser. The current Rust reference emits exact frame counts and validates CRC/padding, but its initial reconstruction window is not yet transparent; see [BDS1_DECODER_DESIGN.md](docs/BDS1_DECODER_DESIGN.md).
+8. Improve the initial reconstruction boundary window and qualify PCM fidelity. The Rust stream decoder, WebAssembly block decoder, and browser BDS-to-WAV path now exist; the first boundary window is still not transparent-qualified and integer WAV output uses no dither. See [BDS1_DECODER_DESIGN.md](docs/BDS1_DECODER_DESIGN.md).
 
 ## Release gates
 
@@ -91,3 +91,5 @@
 - The Rust DSF-to-BDS8 path now has both a generic DSF reader stream and a direct channel-block API intended for browser workers. A WebAssembly wrapper and browser DSF parser/worker path have been added; final CI validation of the combined WAV/DSF browser build and independent BDS1 checks is still running.
 
 - Added an experimental bounded-memory Rust BDS1 stereo PCM decoder. It validates the streaming reader/CRC, Radix-3 unpacking and neutral padding, reconstructs independent L/R channels, flushes the reconstruction FIR, uses the filter descriptor from metadata, and emits exactly the declared PCM frame count. The steady-state reference comparison passes; startup boundary transparency and browser/WASM decoding remain open.
+
+- Added a browser BDS1 v1 parser and incremental WebAssembly decoder path. The worker validates header/metadata/file geometry, streams payload chunks through the Rust block decoder, verifies Radix-3 padding and CRC32, then writes 16/24-bit stereo PCM WAV through File System Access API, OPFS, or the 256 MiB fallback. WASM smoke tests decode both BDS4 PCM and BDS8 DSF-derived BDS files; browser parser/WAV-output tests pass in CI run #318.

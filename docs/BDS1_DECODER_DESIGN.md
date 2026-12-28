@@ -29,4 +29,4 @@ This is a real codec limitation, not a parser or CRC failure. A future compatibi
 
 ## Release rule
 
-The Rust BDS1 decoder is an experimental reference implementation. Browser/WASM decoding, boundary-transient correction, long-file stress, reconstructed-PCM quality acceptance, and listening comparison remain open. Do not advertise production playback, bit-perfect behavior, or transparent PCM restoration.
+The Rust reference decoder and WebAssembly block decoder are implemented. The browser worker streams BDS payload chunks, validates CRC/padding, reconstructs PCM, and writes a WAV file through File System Access API, OPFS, or a bounded memory fallback. WASM smoke tests cover BDS4 PCM and BDS8 DSF-derived files. Boundary-transient correction, long-file stress, reconstructed-PCM quality acceptance, and listening comparison remain open. Do not advertise production playback, bit-perfect behavior, or transparent PCM restoration.
