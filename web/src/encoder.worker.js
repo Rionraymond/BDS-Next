@@ -3,7 +3,7 @@ import { parseWavHeader, decodePcmChunk } from "./wav.js";
 import { parseDsfHeader, readDsfChannelBlockPair } from "./dsf.js";
 import { parseBdsHeader } from "./bds.js";
 import { makePcmWavHeader, encodePcmBlock, finalizeWavFile } from "./wav-output.js";
-import { finalizeBdsFile } from "./output.js";
+import { finalizeBdsFile, patchBdsPrefix } from "./output.js";
 
 let cancelRequested = false;
 
@@ -149,12 +149,6 @@ async function encodeWav({ file, requestedProfile, outputHandle }) {
     }
     const stats = JSON.parse(encoder.stats_json());
     const finalParts = encoder.finalize();
-    const finalHeader = finalParts.subarray(0, 44);
-    const metadataSize = new DataView(finalHeader.buffer, finalHeader.byteOffset, 44).getUint32(40, true);
-    const metadataEnd = 44 + metadataSize;
-    if (finalParts.byteLength < metadataEnd) throw new Error("BDS1 metadata patch is truncated.");
-    const finalMetadata = finalParts.subarray(44, metadataEnd);
-    const finalPayloadTail = finalParts.subarray(metadataEnd);
     if (writable) {
       await finalizeBdsFile(writable, finalParts);
       writable = null;
@@ -182,8 +176,7 @@ async function encodeWav({ file, requestedProfile, outputHandle }) {
         });
       }
     } else {
-      chunks[0].set(finalHeader, 0);
-      chunks[0].set(finalMetadata, 44);
+      const finalPayloadTail = patchBdsPrefix(chunks[0], finalParts);
       if (finalPayloadTail.byteLength) chunks.push(finalPayloadTail);
       const blob = new Blob(chunks, { type: "application/octet-stream" });
       self.postMessage({
@@ -319,12 +312,6 @@ async function encodeDsf({ file, outputHandle }) {
       throw new Error("DSF conversion did not produce the declared PCM frame count.");
     }
     const finalParts = encoder.finalize();
-    const finalHeader = finalParts.subarray(0, 44);
-    const metadataSize = new DataView(finalHeader.buffer, finalHeader.byteOffset, 44).getUint32(40, true);
-    const metadataEnd = 44 + metadataSize;
-    if (finalParts.byteLength < metadataEnd) throw new Error("BDS1 metadata patch is truncated.");
-    const finalMetadata = finalParts.subarray(44, metadataEnd);
-    const finalPayloadTail = finalParts.subarray(metadataEnd);
     const detail = `DSF ${dsf.sampleRate.toLocaleString()} Hz → PCM ${pcmRate.toLocaleString()} Hz · 24-bit · BDS8 OSR64 · ${dsf.nominalPcmFrames.toLocaleString()} frames · BDS1 v1`;
     if (writable) {
       await finalizeBdsFile(writable, finalParts);
@@ -346,8 +333,7 @@ async function encodeDsf({ file, outputHandle }) {
         });
       }
     } else {
-      chunks[0].set(finalHeader, 0);
-      chunks[0].set(finalMetadata, 44);
+      const finalPayloadTail = patchBdsPrefix(chunks[0], finalParts);
       if (finalPayloadTail.byteLength) chunks.push(finalPayloadTail);
       const blob = new Blob(chunks, { type: "application/octet-stream" });
       self.postMessage({ type: "done", blob, sizeLabel: formatBytes(blob.size), stats, detail });
