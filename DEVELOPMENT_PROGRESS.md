@@ -291,3 +291,9 @@ After each completed roadmap step, update this file with date, commit, implement
 - Reuses the existing coherent measurement functions to report gain, THD+N, residual RMS, DC, in-band and above-cutoff residual, output peak/RMS, modulator state peaks, and overload counters. Added matrix geometry and smoke tests plus `docs/END_TO_END_MATRIX.md`.
 - Added the new 40-case measurement to GitHub Actions. Validation is pending. This measures steady-state reconstructed PCM, but the reference still does not compensate fractional FIR delay or flush a finite-program tail; these limitations are explicitly reported.
 - Next: inspect the CI matrix for frequency/level weaknesses, then handle fractional-delay alignment and finite-input tail semantics before any attempt to tune modulator coefficients.
+
+
+### Reconstructed-PCM matrix CI workload adjustment (2026-12-28)
+- The first full 40-case CI run used 1,024 analysis frames and 512 warmup frames. Because each reconstructed output sample requires a long FIR convolution, this made the CI measurement step unnecessarily expensive.
+- Kept the 40-case coverage but changed the CI smoke command to 256 analysis frames and 256 warmup frames. The standalone runner retains its 1,024/512 defaults for deeper manual measurements.
+- The shorter CI record remains power-of-two and coherent; it reduces frequency resolution but still exercises all five relative frequency positions, four amplitudes, and both profiles. Validation of the compact CI configuration is pending.
