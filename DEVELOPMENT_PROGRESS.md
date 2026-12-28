@@ -13,7 +13,7 @@
 - No .bdsn, no new container version, and no file-level chunk/index additions.
 
 ### Rust PCM encoder
-- Stateful ternary error-feedback primitive and incremental five-trit radix-3 packer.
+- Stateful ternary error-feedback primitive, incremental five-trit radix-3 packer, and incremental radix-3 symbol unpacker with neutral-padding validation.
 - Source-rate-aware Kaiser FIR design and polyphase interpolation.
 - Independent left/right modulator and reconstruction state.
 - Frame → left phases → right phases symbol order.
