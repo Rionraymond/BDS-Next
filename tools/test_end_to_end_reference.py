@@ -38,6 +38,12 @@ class EndToEndTests(unittest.TestCase):
                              whole.left_pcm)
             self.assertEqual(a.right_pcm + b.right_pcm + c.right_pcm,
                              whole.right_pcm)
+            self.assertEqual(c.input_frames_processed, 192)
+
+    def test_mismatched_stereo_input_lengths_rejected(self):
+        pipeline = StereoEndToEndReference("BDS4")
+        with self.assertRaises(ValueError):
+            pipeline.process((0.0, 0.1), (0.0,))
 
     def test_reset_reproduces_initial_chain_output(self):
         left, right = tone(64, .15, 3), tone(64, .1, 5)
