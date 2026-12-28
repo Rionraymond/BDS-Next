@@ -491,10 +491,10 @@ mod tests {
         for frame in 0..input.len() {
             for phase in 0..32 {
                 let mut sum = 0.0;
-                for source_frame in 0..=frame {
+                for (source_frame, &sample) in input.iter().enumerate().take(frame + 1) {
                     let tap_index = (frame - source_frame) * 32 + phase;
                     if tap_index < design.taps.len() {
-                        sum += design.taps[tap_index] * input[source_frame];
+                        sum += design.taps[tap_index] * sample;
                     }
                 }
                 expected.push(sum);
