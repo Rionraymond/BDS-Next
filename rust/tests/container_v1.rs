@@ -149,6 +149,6 @@ fn writer_round_trips_with_seek_index() {
 #[test]
 fn writer_rejects_non_neutral_padding_and_wrong_frame_total() {
     let mut writer = BdsnWriter::new(Cursor::new(Vec::new()), writer_config(false), &writer_metadata()).unwrap();
-    assert!(writer.write_chunk(1, &vec![120u8; 13]).is_err());
+    assert!(writer.write_chunk(1, &[120u8; 13]).is_err());
     assert!(writer.finalize().is_err());
 }
