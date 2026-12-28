@@ -52,6 +52,8 @@ jobs:
         run: python3 ../tools/measure_long_run_stability.py
       - name: Sweep experimental low-level feedback pole candidates
         run: python3 ../tools/measure_low_level_candidates.py --record-symbols 8192
+      - name: Sweep integrator-preserving leaky feedback poles
+        run: python3 ../tools/measure_integrator_pole_sweep.py
       - name: Compare first- and second-order feedback topologies through reconstructed PCM
         run: python3 ../tools/measure_topology_comparison.py --frames 256 --warmup 256
       - name: Measure delay-aligned broadband waveform error
