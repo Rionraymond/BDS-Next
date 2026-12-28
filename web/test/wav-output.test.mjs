@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { makePcmWavHeader, encodePcmBlock } from "../src/wav-output.js";
+import { makePcmWavHeader, encodePcmBlock, TpdfDither } from "../src/wav-output.js";
 
 test("builds valid stereo PCM WAV headers for 16/24-bit output", () => {
   for (const bitDepth of [16, 24]) {
@@ -27,4 +27,32 @@ test("quantizes and clamps interleaved stereo samples to signed PCM", () => {
 
 test("rejects non-finite decoded samples instead of silently writing zeros", () => {
   assert.throws(() => encodePcmBlock(new Float64Array([Number.NaN, 0]), 16), /non-finite/i);
+});
+
+test("TPDF dither is deterministic and continuous across arbitrary blocks", () => {
+  const samples = new Float64Array(Array.from({ length: 400 }, (_, i) => 0.00001 * Math.sin(i * 0.1)));
+  const whole = encodePcmBlock(samples, 16, new TpdfDither(0x12345678));
+  const splitDither = new TpdfDither(0x12345678);
+  const first = encodePcmBlock(samples.subarray(0, 200), 16, splitDither);
+  const second = encodePcmBlock(samples.subarray(200), 16, splitDither);
+  assert.deepEqual(Array.from(new Uint8Array([...first, ...second])), Array.from(whole));
+  const other = encodePcmBlock(samples, 16, new TpdfDither(0x87654321));
+  assert.notDeepEqual(Array.from(other), Array.from(whole));
+});
+
+test("TPDF dither remains bounded and zero-mean around digital silence", () => {
+  const samples = new Float64Array(20_000);
+  const bytes = encodePcmBlock(samples, 16, new TpdfDither(1234));
+  const view = new DataView(bytes.buffer);
+  let sum = 0;
+  let minimum = 0;
+  let maximum = 0;
+  for (let i = 0; i < bytes.byteLength; i += 2) {
+    const value = view.getInt16(i, true);
+    sum += value;
+    minimum = Math.min(minimum, value);
+    maximum = Math.max(maximum, value);
+  }
+  assert.ok(minimum >= -1 && maximum <= 1);
+  assert.ok(Math.abs(sum / (bytes.byteLength / 2)) < 0.05);
 });

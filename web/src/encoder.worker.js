@@ -2,7 +2,7 @@ import init, { WasmBdsStreamEncoder, WasmDsdBdsBlockEncoder, WasmBdsBlockDecoder
 import { parseWavHeader, decodePcmChunk } from "./wav.js";
 import { parseDsfHeader, readDsfChannelBlockPair } from "./dsf.js";
 import { parseBdsHeader } from "./bds.js";
-import { makePcmWavHeader, encodePcmBlock, finalizeWavFile } from "./wav-output.js";
+import { makePcmWavHeader, encodePcmBlock, finalizeWavFile, TpdfDither } from "./wav-output.js";
 import { finalizeBdsFile, patchBdsPrefix } from "./output.js";
 
 let cancelRequested = false;
@@ -398,6 +398,8 @@ async function decodeBds({ file, outputHandle }) {
     }
 
     decoder = new WasmBdsBlockDecoder(bds.headerBytes, bds.metadataBytes);
+    const ditherSeed = (bds.payloadCrc32 ^ bds.sampleRate ^ (bds.bitDepth << 16)) >>> 0;
+    const dither = new TpdfDither(ditherSeed);
     const payloadChunkSize = 64 * 1024;
     let framesWritten = 0;
     for (let offset = 0; offset < bds.payloadSize; offset += payloadChunkSize) {
@@ -417,7 +419,7 @@ async function decodeBds({ file, outputHandle }) {
       if (bytes.byteLength !== count) throw new Error("BDS1 payload is truncated.");
       const pcm = decoder.process_payload_chunk(bytes);
       if (pcm.length % 2 !== 0) throw new Error("BDS decoder returned an incomplete stereo PCM frame.");
-      const pcmBytes = encodePcmBlock(pcm, bds.bitDepth);
+      const pcmBytes = encodePcmBlock(pcm, bds.bitDepth, dither);
       framesWritten += pcm.length / 2;
       if (framesWritten > bds.frameCount) throw new Error("BDS decoder exceeded the declared frame count.");
       if (writable) {
@@ -445,7 +447,7 @@ async function decodeBds({ file, outputHandle }) {
 
     const tail = decoder.finish();
     if (tail.length % 2 !== 0) throw new Error("BDS decoder returned an incomplete final stereo frame.");
-    const tailBytes = encodePcmBlock(tail, bds.bitDepth);
+    const tailBytes = encodePcmBlock(tail, bds.bitDepth, dither);
     framesWritten += tail.length / 2;
     if (framesWritten !== bds.frameCount
         || decoder.frames_emitted() !== BigInt(bds.frameCount)) {
@@ -455,7 +457,7 @@ async function decodeBds({ file, outputHandle }) {
       if (tailBytes.byteLength) await writable.write(tailBytes);
       await finalizeWavFile(writable, wavHeader);
       writable = null;
-      const detail = `Decoded to stereo PCM WAV · ${bds.sampleRate.toLocaleString()} Hz · ${bds.bitDepth}-bit · ${bds.frameCount.toLocaleString()} frames · BDS1 CRC32 verified · no dither`;
+      const detail = `Decoded to stereo PCM WAV · ${bds.sampleRate.toLocaleString()} Hz · ${bds.bitDepth}-bit · ${bds.frameCount.toLocaleString()} frames · BDS1 CRC32 verified · deterministic TPDF dither`;
       if (outputHandle) {
         self.postMessage({
           type: "done", operation: "decode", savedDirectly: true,
@@ -477,7 +479,7 @@ async function decodeBds({ file, outputHandle }) {
       self.postMessage({
         type: "done", operation: "decode", blob,
         sizeLabel: formatBytes(blob.size),
-        detail: `Decoded to stereo PCM WAV · ${bds.sampleRate.toLocaleString()} Hz · ${bds.bitDepth}-bit · ${bds.frameCount.toLocaleString()} frames · BDS1 CRC32 verified · no dither`,
+        detail: `Decoded to stereo PCM WAV · ${bds.sampleRate.toLocaleString()} Hz · ${bds.bitDepth}-bit · ${bds.frameCount.toLocaleString()} frames · BDS1 CRC32 verified · deterministic TPDF dither`,
       });
     }
   } catch (error) {

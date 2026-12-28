@@ -1,4 +1,25 @@
 /** Build a little-endian stereo integer PCM RIFF/WAVE header. */
+/** Deterministic TPDF dither generator; one LSB peak per sample. */
+export class TpdfDither {
+  constructor(seed = 0x6d2b79f5) {
+    this.state = seed >>> 0;
+    if (this.state === 0) this.state = 0x6d2b79f5;
+  }
+
+  nextUniform() {
+    let value = this.state;
+    value ^= value << 13;
+    value ^= value >>> 17;
+    value ^= value << 5;
+    this.state = value >>> 0;
+    return this.state / 0x1_0000_0000;
+  }
+
+  nextTpdf() {
+    return this.nextUniform() - this.nextUniform();
+  }
+}
+
 export function makePcmWavHeader(sampleRate, bitDepth, frameCount) {
   if (!Number.isSafeInteger(sampleRate) || sampleRate <= 0
       || ![16, 24].includes(bitDepth)
@@ -32,7 +53,7 @@ export function makePcmWavHeader(sampleRate, bitDepth, frameCount) {
 }
 
 /** Convert interleaved normalized f64 stereo samples to signed 16/24-bit PCM. */
-export function encodePcmBlock(interleaved, bitDepth) {
+export function encodePcmBlock(interleaved, bitDepth, dither = null) {
   if (![16, 24].includes(bitDepth) || interleaved.length % 2 !== 0) {
     throw new Error("Invalid interleaved stereo PCM block.");
   }
@@ -46,9 +67,11 @@ export function encodePcmBlock(interleaved, bitDepth) {
     const rawSample = Number(interleaved[i]);
     if (!Number.isFinite(rawSample)) throw new Error("Decoder produced a non-finite PCM sample.");
     const sample = Math.max(-1, Math.min(1, rawSample));
-    let value = sample < 0
-      ? Math.ceil(sample * scale - 0.5)
-      : Math.floor(sample * scale + 0.5);
+    const ditherLsb = dither ? dither.nextTpdf() : 0;
+    const scaled = sample * scale + ditherLsb;
+    let value = scaled < 0
+      ? Math.ceil(scaled - 0.5)
+      : Math.floor(scaled + 0.5);
     value = Math.max(minimum, Math.min(maximum, value));
     const offset = i * bytesPerSample;
     if (bitDepth === 16) {
