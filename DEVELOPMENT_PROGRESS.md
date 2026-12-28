@@ -77,3 +77,12 @@
 - Production symbol-only BDS1 streaming encoder: 5.48× real time at BDS4/44.1 kHz; 2.68× at BDS8/48 kHz; 0.683× at BDS8/192 kHz; 0.0859× at BDS8/1.536 MHz.
 - Raw 10/147 DSD resampler after mirrored-ring optimization: 18.05–18.55 Mbit/s; DSD64 6.40×, DSD128 3.20×, DSD256 1.64×, DSD512 0.822× real time.
 - High-rate BDS8 and DSD512 remain performance bottlenecks. Keep native sample rates and profile requirements; optimize the implementation rather than silently resampling or changing the format.
+
+## Recent implementation updates (2026-12-28)
+
+- Aligned the interpolation FIR order to a multiple of 2 × OSR in both Python and Rust, making the linear-phase delay an integer number of PCM frames. Buffered and streaming BDS writers now remove startup delay and append the matching finite-stream tail exactly once; short files shorter than the delay are covered by regression tests.
+- Added a bounded-memory fractional-delay streaming queue for DSF-to-PCM conversion. It matches the whole-buffer reference, retains only a small look-ahead window, emits exactly the nominal 10/147 frame count, and has explicit raw/aligned mode separation.
+- Added a Rust DSF reader-to-BDS8 streaming encoder and a direct DSF channel-block-to-BDS8 encoder. A parity test compares both routes byte-for-byte, including metadata and BDS1 header/payload geometry.
+- Added a WebAssembly API and smoke test for direct DSF block encoding. The independent Python BDS1 reader validates the generated DSF-derived .bds file.
+- Added strict browser-side DSF header and channel-block geometry parsing, plus a worker path that reads DSF channel blocks incrementally and writes BDS8 output through File System Access API, OPFS, or the bounded memory fallback. The browser UI now accepts stereo DSF alongside PCM WAV.
+- Updated reference validation after FIR delay alignment: FIR-cost estimates, headroom/DC matrix coverage, reconstruction-tail tolerance, and broadband waveform candidate syntax are corrected. CI is re-running the full suite and browser build for the latest commits.

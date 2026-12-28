@@ -2,44 +2,37 @@
 
 ## Required rate mapping
 
-The implementation recognizes the four standard native DSD rates and uses the exact rational ratio 10/147:
+The implementation recognizes four standard native DSD rates and uses the exact rational ratio 10/147:
 
-| Source | Native rate | PCM target | Profile after conversion |
+| Source | Native rate | PCM target | BDS profile |
 |---|---:|---:|---|
 | DSD64 | 2,822,400 Hz | 192,000 Hz | BDS8 / OSR64 |
 | DSD128 | 5,644,800 Hz | 384,000 Hz | BDS8 / OSR64 |
 | DSD256 | 11,289,600 Hz | 768,000 Hz | BDS8 / OSR64 |
 | DSD512 | 22,579,200 Hz | 1,536,000 Hz | BDS8 / OSR64 |
 
-All ratios are exact: native_rate × 10 = pcm_rate × 147.
+For each mapping, native_rate × 10 = pcm_rate × 147 exactly.
 
-## Implemented research primitive
+## Implemented conversion path
 
-- Unpacked DSD symbols are represented as -1/+1.
-- DSF-style bytes can be unpacked LSB-first, with bit 1 mapped to +1 and bit 0 to -1.
-- A Kaiser-windowed-sinc low-pass is designed at the 10× intermediate rate.
-- The default passband edge is 0.40× PCM rate (80% of PCM Nyquist); the stopband begins at PCM Nyquist.
-- Default attenuation design target is 80 dB.
-- Rational decimation emits one output every 147 intermediate samples.
-- Left/right channels use independent filter histories.
-- State persists across blocks and finite-stream flush drains the FIR tail.
+- DSF header/fmt/data parsing, stereo channel-block deinterleaving, LSB-first bit unpacking, and final block padding removal.
+- Independent left/right 10/147 rational polyphase resamplers with Kaiser-windowed-sinc low-pass filters.
+- Default passband edge 0.40× target PCM rate, stopband beginning at PCM Nyquist, and 80 dB design attenuation target.
+- Causal block API for raw PCM inspection and a separate aligned block API for finite-file output.
+- The aligned API uses a bounded 48-tap Blackman-windowed-sinc fractional-delay queue. It keeps only a short look-ahead window, compensates the measured fractional group delay, and emits exactly the nominal PCM frame count.
+- Raw causal and aligned block APIs are mutually exclusive. The aligned flush is idempotent and rejects attempts to process more input after finalization.
+- DsfBdsStreamEncoder connects the DSF reader directly to the BDS8 stream writer. DsdBdsBlockEncoder exposes the same conversion for browser workers that read DSF blocks from the File API without loading the complete source into WebAssembly memory.
+- DSD-derived output uses BDS8 / OSR64 and the rate mapping above. The existing BDS1 v1 .bds header, JSON metadata, contiguous Radix-3 payload, and CRC32 remain unchanged.
+- Metadata records DSF source rate/sample count, the 10/147 ratio, filter edges, attenuation target, and measured FIR delay.
 
-For DSD64 at the default 192 kHz target, the current default filter has approximately 7,373 taps and a causal group delay of about 25.075 PCM frames. This is a research design value, not an optimized production filter.
+## Validation and remaining qualification
 
-## Important alignment limitation
+The test suite checks all four rate mappings, block-boundary equivalence, fractional-delay stream equivalence to the whole-buffer oracle, bounded delay-queue size, nominal frame count, final-block padding, DSF-to-BDS8 output geometry, and byte-for-byte parity between the Rust DSF reader path and direct block API.
 
-The current API is causal and reports its FIR group delay. It does not yet remove the leading delay or trim the final tail to a nominal duration. The samples returned by process_bits() plus flush() therefore include filter startup/tail behavior. Do not pass this output directly to the BDS encoder as if it were already duration-aligned PCM.
-
-The current DsfReader parses the DSF header, fmt/data chunk geometry, stereo channel blocks, and declared per-channel sample count. It deinterleaves channel blocks, unpacks LSB-first bits, and discards final block padding. DsfToPcm connects this reader to independent left/right 10/147 resamplers. Its whole-file convert_aligned() path compensates the measured fractional FIR delay and trims to the nominal target PCM frame count. This convenience path buffers the full PCM output; large-file bounded spooling and metadata provenance remain.
-
-## Not implemented / not qualified
-
+Still experimental:
 - DFF/DSDIFF input.
-- Bounded-memory delay-compensated finite-file conversion; the current whole-file convenience API buffers PCM in memory.
-- Full-scale, ultrasonic-noise, alias, passband ripple and long-record certification across all four rates.
-- Listening validation and comparison against a trusted DSD decoder.
-- Browser DSD/DSF input.
+- Full-scale, ultrasonic-noise, alias, passband ripple, and long-record certification across all four rates.
+- Listening comparison against a trusted DSD decoder.
+- A qualified production quantization/dither policy for the 24-bit BDS header and an inter-sample peak/headroom policy.
 
-The aligned result is float64 PCM in memory. It is not automatically quantized to the BDS container's supported 16/24-bit PCM source depth. A production DSD-to-BDS path still needs an explicit 24-bit quantization/dither policy and inter-sample peak/headroom policy; silently clipping or scaling the converted signal is not acceptable.
-
-The converter is a building block only. Successful unit tests establish rate mapping, filter invariants, state continuity, fractional-delay interpolation and finite output; they do not establish DSD audio quality.
+The converter is a building block, not a claim of transparent or lossless DSD playback. Passing unit tests establishes deterministic conversion geometry and state continuity, not perceptual quality.

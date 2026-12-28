@@ -1,18 +1,17 @@
 # BDS-Next Studio
 
-Experimental browser UI for encoding stereo PCM WAV to the existing BDS1 v1 .bds container.
+Experimental browser application for encoding stereo PCM WAV and stereo DSF into the existing BDS1 v1 .bds container.
 
 ## Current input support
 
-- RIFF/WAVE, integer PCM only.
-- Stereo, 16-bit or 24-bit.
-- Preserves the WAV sample rate and source bit depth in the BDS1 header.
-- Automatic profile: BDS4 for 44.1–96 kHz, otherwise BDS8. The user may explicitly select a profile where valid.
-- Uses 2,048-frame worker blocks and preserves encoder state between calls.
-- Reports left/right modulator overload and near-full-scale counters after encoding; an overload warning does not automatically discard the file.
-- Output is a single contiguous BDS1 v1 payload with CRC32.
+- RIFF/WAVE, integer PCM only: stereo, 16-bit or 24-bit. Native WAV sample rate and source bit depth are preserved in the BDS1 header.
+- DSF, stereo 1-bit DSD64/DSD128/DSD256/DSD512. The worker reads DSF channel-block pairs incrementally, unpacks LSB-first DSD bits, applies the rational 10/147 conversion with bounded fractional-delay alignment, then encodes as BDS8 / OSR64.
+- PCM profile selection: BDS4 / OSR32 for 44.1–96 kHz; BDS8 / OSR64 outside that range. DSF-derived PCM always uses BDS8.
+- WAV processing uses 2,048-frame worker blocks. DSF processing uses the DSF per-channel block geometry and does not buffer the full source or converted PCM file.
+- Left/right modulator overload and near-full-scale counters are reported after encoding. An overload warning does not automatically discard the file.
+- Output remains one contiguous BDS1 v1 payload with CRC32. No .bdsn, file-level chunks, or index is introduced.
 
-Not supported in this build: FLAC, ALAC, mono/multichannel WAV, IEEE-float WAV, WAVE_FORMAT_EXTENSIBLE, RF64, DSD/DSF conversion, playback, and audio-device bit-perfect verification.
+Not supported: DFF/DSDIFF, FLAC, ALAC, mono/multichannel WAV, IEEE-float WAV, WAVE_FORMAT_EXTENSIBLE, RF64, playback, and audio-device bit-perfect verification.
 
 ## Build
 
@@ -36,6 +35,8 @@ The build script runs wasm-pack against ../rust and writes generated bindings in
 
 ## Memory and quality limitations
 
-The browser uses the streaming Rust BDS writer. In Chrome/Edge, the user-selected File System Access API destination receives the prefix and bounded payload blocks directly. Where that picker is unavailable, the worker uses a temporary Origin Private File System (OPFS) file and exposes the completed file as a download Blob. Only browsers without both storage APIs use the 256 MiB in-memory fallback. All paths patch the existing 44-byte header at finalization and preserve the same contiguous BDS1 v1 payload.
+The browser uses the streaming Rust BDS writer. In Chrome/Edge, a user-selected File System Access API destination receives the prefix and bounded payload blocks directly. Where that picker is unavailable, the worker uses a temporary Origin Private File System (OPFS) file and exposes the completed file as a download Blob. Only browsers without both storage APIs use the 256 MiB in-memory fallback. All paths patch the existing 44-byte header at finalization and preserve the same contiguous BDS1 v1 payload.
 
-The DSP coefficients are experimental. Measured low-level THD+N/tracking is not acceptable for a high-resolution release. Successful encoding does not imply lossless, transparent, or bit-perfect output.
+The DSF worker validates stereo channel-block geometry before processing, and it sends each left/right block pair to a stateful WebAssembly converter. A bounded 48-tap fractional-delay queue compensates the DSD-to-PCM FIR delay; the converter emits exactly the nominal 10/147 PCM duration. The DSF source rate, bit count, FIR edges, attenuation target, and delay are recorded in JSON metadata.
+
+The DSP coefficients remain experimental. Measured low-level tracking and reconstructed-PCM transparency are not approved for a high-resolution release. Successful encoding does not imply lossless, transparent, or bit-perfect output.
