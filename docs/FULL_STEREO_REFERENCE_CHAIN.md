@@ -9,7 +9,7 @@ The reference chain is now orchestrated as:
 3. Existing BDS frame/channel/phase symbol ordering.
 4. Independent left/right FIR reconstruction and OSR decimation to the source PCM rate.
 
-The new StereoEndToEndReference class connects the existing reference components without changing the BDS1 v1 .bds container. It returns reconstructed PCM samples and the intermediate symbol result for diagnostics. State is preserved across arbitrary process() chunk boundaries; reset() returns all encoder and reconstruction state to its initial condition.
+The new StereoEndToEndReference class connects the existing reference components without changing the BDS1 v1 .bds container. It returns reconstructed PCM samples and the intermediate symbol result for diagnostics. State is preserved across arbitrary process() chunk boundaries; reset() returns all encoder and reconstruction state to its initial condition. The pipeline exposes the combined interpolation/reconstruction FIR latency in source-rate samples. The current reference does not compensate that latency or flush the FIR tail; output frame count is preserved, but the first/last samples are not a delay-compensated offline render.
 
 The reconstruction filter's passband and anti-alias transition follow the shared source-bandwidth policy. A finite FIR cannot provide a flat passband through Nyquist while also providing a finite transition before Nyquist. The no-metadata default retains 20 kHz at 44.1 kHz and higher rates when possible; lower input rates use a relative Nyquist margin. Trusted explicit source cutoffs override the default if a feasible transition remains.
 
