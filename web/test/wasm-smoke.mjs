@@ -67,7 +67,10 @@ if (streamTail.byteLength) streamParts.push(streamTail);
 const streamStats = JSON.parse(stream.stats_json());
 if (streamStats.processed_frames !== frames) throw new Error("stream frame statistics mismatch");
 const streamFinalParts = stream.finalize();
-streamParts.push(streamFinalParts.subarray(44));
+const streamMetadataSize = new DataView(streamFinalParts.buffer, streamFinalParts.byteOffset, 44).getUint32(40, true);
+streamParts[0].set(streamFinalParts.subarray(0, 44), 0);
+streamParts[0].set(streamFinalParts.subarray(44, 44 + streamMetadataSize), 44);
+streamParts.push(streamFinalParts.subarray(44 + streamMetadataSize));
 const streamLength = streamParts.reduce((sum, part) => sum + part.byteLength, 0);
 const streamedBytes = new Uint8Array(streamLength);
 let streamOffset = 0;
@@ -110,8 +113,12 @@ if (dsdStats.processed_bits !== 65 || dsdStats.expected_bits !== 65
   throw new Error("WASM DSD frame/bit statistics mismatch");
 }
 const dsdFinalParts = dsd.finalize();
+const dsdMetadataSize = new DataView(dsdFinalParts.buffer, dsdFinalParts.byteOffset, 44).getUint32(40, true);
 dsdParts[0].set(dsdFinalParts.subarray(0, 44), 0);
-if (dsdFinalParts.byteLength > 44) dsdParts.push(dsdFinalParts.subarray(44));
+dsdParts[0].set(dsdFinalParts.subarray(44, 44 + dsdMetadataSize), 44);
+if (dsdFinalParts.byteLength > 44 + dsdMetadataSize) {
+  dsdParts.push(dsdFinalParts.subarray(44 + dsdMetadataSize));
+}
 const dsdLength = dsdParts.reduce((sum, part) => sum + part.byteLength, 0);
 const dsdBytes = new Uint8Array(dsdLength);
 let dsdOffset = 0;
