@@ -26,24 +26,24 @@
 - Exact 10/147 mapping for DSD64/128/256/512.
 - Kaiser low-pass rational resampler and independent stereo contexts.
 - Streaming stereo DSF header/fmt/data reader, block deinterleaving, LSB-first bit unpacking, and final padding removal.
-- Whole-file conversion with fractional-delay compensation, nominal duration trimming, and conversion provenance metadata.
+- Bounded-memory aligned DSF block conversion with fractional-delay compensation, nominal duration trimming, and conversion provenance metadata; whole-file convenience output is built on the same aligned block API.
 - A deterministic DSD64/128/256/512 throughput benchmark is included in CI; it reports native-rate real-time factor and FIR-tail output geometry.
 - A source-rate-aware FIR response matrix measures passband ripple, stopband attenuation, DC gain, and symmetry from 32 kHz through 1.536 MHz.
 - A separate BDS8 leaky-integrator high-level step stress sweep is used to reject low-level candidates that worsen transient overload.
-- Still experimental; the whole-file path buffers PCM in memory. It is not yet a qualified production import path.
+- Still experimental and not production-qualified, but both the Rust DSF-reader stream and direct channel-block-to-BDS8 path now avoid buffering the full source or intermediate PCM file.
 
 ### WebAssembly and browser
-- wasm-bindgen APIs for both buffered and streaming stereo PCM encoding; the streaming API returns only completed payload chunks and the final header/tail.
-- Vite browser app with a dedicated worker, progress/cancellation, stereo 16/24-bit integer PCM WAV input, and .bds download.
+- wasm-bindgen APIs for buffered/streaming PCM encoding and direct DSF channel-block-to-BDS8 encoding; both streaming APIs return completed payload chunks and final header/tail.
+- Vite browser app with a dedicated worker, progress/cancellation, stereo 16/24-bit integer PCM WAV and stereo DSF64/128/256/512 input, and .bds download.
 - CI has built the browser bundle and passed a WASM smoke test that validates BDS1 header geometry, metadata identity, and payload CRC32.
-- The browser uses a streaming BDS1 writer and writes bounded payload blocks directly to a user-selected file via the File System Access API, or a temporary OPFS file where the picker is unavailable. Only browsers without both APIs use a 256 MiB Blob fallback. The existing 44-byte header is patched at finalization. DSD/DSF and FLAC are not supported by the browser UI.
-- A Rust regression test compares streaming and buffered encoder output byte-for-byte; the WASM smoke test performs the same parity check. An independent Python BDS1 v1 reader now checks actual WASM output for header, geometry, metadata, CRC32, radix-3 validity and neutral padding.
+- The browser uses a streaming BDS1 writer and writes bounded payload blocks directly to a user-selected file via the File System Access API, or a temporary OPFS file where the picker is unavailable. Only browsers without both APIs use a 256 MiB Blob fallback. WAV and DSF both use the existing 44-byte BDS1 header and contiguous payload; DSF is converted to PCM and encoded as BDS8.
+- Rust regression tests compare buffered/streaming PCM output and DSF-reader/direct-block output byte-for-byte. The WASM smoke test validates WAV and DSF-derived BDS1 output; an independent Python reader checks header, geometry, metadata, CRC32, radix-3 validity, and neutral padding.
 
 ## Validation and research status
 
 - Full Python diagnostic workflow #176 passed the earlier 192-case topology matrix and broadband tests.
 - Later Rust tests and Clippy passed with the Rust DSP, encoder, DSF reader, delay compensation, and golden-vector checks.
-- CI run #261 has passed Rust formatting/tests/Clippy, WebAssembly compilation, wasm-pack/Vite production build, browser WAV parser tests, buffered-versus-streaming WASM byte parity, and the full Python unit suite. Its expanded candidate quality matrices are still running.
+- CI run #302 passed Rust formatting/tests/Clippy, WebAssembly compilation, wasm-pack/Vite production build, browser WAV/DSF parser tests, PCM and DSF-block WASM smoke tests, and independent Python BDS1 validation for both generated files. The expanded candidate quality matrices are still running; later runs #303–#305 cover follow-up DSF finalization and browser block-reader tests.
 - An independent Python BDS1 v1 reader is now wired to parse the actual WASM-generated file; the corrected workflow step is queued in run #265.
 - Optimized Rust benchmark example, stereo integrity diagnostics, and a full-chain headroom/DC/silence matrix are now part of CI; latest numerical results remain pending the current validation run.
 - A 480-case raw-symbol integrator/leaky-pole sweep found a promising BDS8 pole candidate at 0.99. It has not been promoted; reconstructed-PCM and broadband results are required first.
@@ -57,15 +57,15 @@
 3. Complete Python/Rust golden-vector parity across all supported sample rates, source cutoffs, startup, flush, and BDS1 payload fixtures.
 4. Optimize the Rust DSP path only after selecting a defensible quality baseline. Benchmark at 44.1 kHz through 1.536 MHz and define realistic offline/real-time targets.
 5. Validate the File System Access API and OPFS streaming paths in supported browsers; verify cancellation/error cleanup and long-file behavior while preserving the existing 44-byte BDS1 header and contiguous payload.
-6. Add browser DSD/DSF input only after a bounded-memory, delay-compensated conversion path and precision/quantization policy are validated. FLAC support also remains open.
+6. Add DFF/DSDIFF and FLAC input, and complete DSD-derived 24-bit quantization/dither and inter-sample headroom policy. Browser DSF block streaming is now implemented but still requires cross-browser and long-file validation.
 7. Verify BDS1 interoperability with independent readers/writers and complete objective plus listening validation.
-8. Implement the complete BDS1 PCM decoder only after the finite-file interpolation/reconstruction latency and tail contract is resolved; see [BDS1_DECODER_DESIGN.md](docs/BDS1_DECODER_DESIGN.md).
+8. Implement and validate the complete BDS1 PCM decoder against the now-tested finite-file interpolation delay/tail contract; see [BDS1_DECODER_DESIGN.md](docs/BDS1_DECODER_DESIGN.md).
 
 ## Release gates
 
 - No encoder profile is production-approved.
-- Experimental DSD/DSF conversion is implemented but not fully qualified or integrated into the browser encoder.
-- The browser WAV encoder streams to a selected file or temporary OPFS file; a 256 MiB Blob-memory fallback remains for browsers without either API. Cross-browser and long-file testing is still required.
+- Experimental DSD/DSF conversion is integrated into the Rust and browser BDS8 encoders, but not yet qualified for production audio transparency.
+- The browser WAV/DSF encoder streams to a selected file or temporary OPFS file; a 256 MiB Blob-memory fallback remains for browsers without either API. Cross-browser and long-file testing is still required.
 - Python reference performance is not real-time. Rust throughput must be judged from the current benchmark matrix.
 - Successful compilation, container parsing, and CRC validation do not prove audio transparency or bit-perfect playback.
 
