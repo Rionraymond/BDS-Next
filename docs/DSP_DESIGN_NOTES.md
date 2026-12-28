@@ -48,7 +48,7 @@ Do not freeze the BDS8 coefficients by copying BDS4 coefficients or doubling a l
 
 ## 5. Reference simulator before optimized Rust/WASM
 
-Build a slow, transparent reference model first. It must allow:
+The first executable baseline now lives at `tools/reference_dsp.py`. Run it with `python3 tools/reference_dsp.py --frames 2048` (CI uses 256 frames for a quick smoke matrix). It generates rate-aware synthetic silence, positive/negative DC, low-level tone, multitone, impulse, and near-full-scale signals for the BDS4/BDS8 rate matrix. It reports symbol distribution, peak state, and overload count. This first model is intentionally only a first-order ternary error-feedback quantizer: it has no interpolation FIR, no reconstruction filter, and no spectral-quality measurement. It is a transparent numerical baseline, not a candidate production encoder and not evidence that either profile is validated.\n\nThe complete reference model still needs to add: 
 - deterministic synthetic input generation;
 - coefficient inspection and stability sweeps;
 - long-duration silence, DC, low-level tone, multitone, sweep, impulse, and near-full-scale tests;
