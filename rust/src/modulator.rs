@@ -73,12 +73,26 @@ impl ModulatorStats {
 #[derive(Debug, Clone)]
 pub struct TernaryModulator {
     config: ModulatorConfig,
+    adaptive_leak: Option<(f64, f64, f64, f64)>,
     state_1: f64,
     state_2: f64,
     stats: ModulatorStats,
 }
 impl TernaryModulator {
+    /// Construct the fixed-coefficient reference modulator.
     pub fn new(config: ModulatorConfig) -> Result<Self, ModulatorError> {
+        Self::new_with_adaptive_leak(config, None)
+    }
+
+    /// Construct an experimental smooth adaptive-leak variant.
+    ///
+    /// Tuple fields are (low_level_pole, high_level_pole, low_level_threshold,
+    /// high_level_threshold). This path is research-only and is not selected by
+    /// the BDS4/BDS8 production encoder.
+    pub fn new_with_adaptive_leak(
+        config: ModulatorConfig,
+        adaptive_leak: Option<(f64, f64, f64, f64)>,
+    ) -> Result<Self, ModulatorError> {
         if !matches!(config.osr, 32 | 64) { return Err(ModulatorError::UnsupportedOsr); }
         if !config.feedback_1.is_finite() || !config.feedback_2.is_finite() {
             return Err(ModulatorError::NonFiniteConfiguration);
@@ -86,7 +100,18 @@ impl TernaryModulator {
         if !config.state_limit.is_finite() || config.state_limit <= 0.0 {
             return Err(ModulatorError::InvalidStateLimit);
         }
-        Ok(Self { config, state_1: 0.0, state_2: 0.0, stats: ModulatorStats::default() })
+        if let Some((low_pole, high_pole, low_level, high_level)) = adaptive_leak {
+            if !low_pole.is_finite() || !high_pole.is_finite()
+                || !low_level.is_finite() || !high_level.is_finite()
+                || !(0.0 < high_pole && high_pole <= low_pole && low_pole < 1.0)
+                || !(0.0 <= low_level && low_level < high_level) {
+                return Err(ModulatorError::NonFiniteConfiguration);
+            }
+        }
+        Ok(Self {
+            config, adaptive_leak, state_1: 0.0, state_2: 0.0,
+            stats: ModulatorStats::default(),
+        })
     }
 
     pub fn reset(&mut self) {
@@ -108,8 +133,18 @@ impl TernaryModulator {
         let mut output = Vec::with_capacity(input.len());
         for &x in input {
             if x.abs() > 0.95 { self.stats.clipped_input_count += 1; }
-            let value = x + self.config.feedback_1 * self.state_1
-                + self.config.feedback_2 * self.state_2;
+            let (feedback_1, feedback_2) = if let Some(
+                (low_pole, high_pole, low_level, high_level),
+            ) = self.adaptive_leak {
+                let linear = ((x.abs() - low_level) / (high_level - low_level))
+                    .clamp(0.0, 1.0);
+                let blend = linear * linear * (3.0 - 2.0 * linear);
+                let pole = low_pole + (high_pole - low_pole) * blend;
+                (1.0 + pole, -pole)
+            } else {
+                (self.config.feedback_1, self.config.feedback_2)
+            };
+            let value = x + feedback_1 * self.state_1 + feedback_2 * self.state_2;
             let symbol = if value > 0.5 { 1 } else if value < -0.5 { -1 } else { 0 };
             let error = value - symbol as f64;
             self.state_2 = self.state_1;
@@ -318,6 +353,70 @@ mod tests {
         assert_eq!(actual, expected);
         assert_eq!(chunked.stats(), whole.stats());
         assert_eq!(chunked.states(), whole.states());
+    }
+
+    #[test]
+    fn adaptive_leak_matches_fixed_poles_at_both_transition_endpoints() {
+        let adaptive = Some((0.99, 0.875, 0.01, 0.10));
+        let low_input: Vec<f64> = (0..4096)
+            .map(|i| 0.005 * (i as f64 * 0.013).sin())
+            .collect();
+        let high_input: Vec<f64> = (0..4096)
+            .map(|i| 0.20 * (i as f64 * 0.013).sin())
+            .collect();
+
+        let mut low_adaptive = TernaryModulator::new_with_adaptive_leak(
+            BDS8_EF2_REFERENCE, adaptive,
+        ).unwrap();
+        let mut low_fixed = TernaryModulator::new(
+            ModulatorConfig { feedback_1: 1.99, feedback_2: -0.99,
+                ..BDS8_EF2_REFERENCE },
+        ).unwrap();
+        assert_eq!(low_adaptive.process(&low_input).unwrap(),
+            low_fixed.process(&low_input).unwrap());
+
+        let mut high_adaptive = TernaryModulator::new_with_adaptive_leak(
+            BDS8_EF2_REFERENCE, adaptive,
+        ).unwrap();
+        let mut high_fixed = TernaryModulator::new(BDS8_EF2_REFERENCE).unwrap();
+        assert_eq!(high_adaptive.process(&high_input).unwrap(),
+            high_fixed.process(&high_input).unwrap());
+    }
+
+    #[test]
+    fn adaptive_leak_is_chunk_invariant_and_rejects_invalid_parameters() {
+        let adaptive = Some((0.99, 0.875, 0.01, 0.10));
+        let input: Vec<f64> = (0..8192)
+            .map(|i| {
+                let level = if i < 4096 { 0.005 } else { 0.20 };
+                level * (i as f64 * 0.013).sin()
+            })
+            .collect();
+        let mut whole = TernaryModulator::new_with_adaptive_leak(
+            BDS8_EF2_REFERENCE, adaptive,
+        ).unwrap();
+        let expected = whole.process(&input).unwrap();
+        let mut chunked = TernaryModulator::new_with_adaptive_leak(
+            BDS8_EF2_REFERENCE, adaptive,
+        ).unwrap();
+        let mut actual = Vec::new();
+        for block in input.chunks(127) {
+            actual.extend(chunked.process(block).unwrap());
+        }
+        assert_eq!(actual, expected);
+        assert_eq!(chunked.states(), whole.states());
+        assert_eq!(chunked.stats(), whole.stats());
+
+        for invalid in [
+            Some((1.0, 0.875, 0.01, 0.10)),
+            Some((0.99, 0.0, 0.01, 0.10)),
+            Some((0.99, 0.875, 0.10, 0.01)),
+            Some((f64::NAN, 0.875, 0.01, 0.10)),
+        ] {
+            assert!(TernaryModulator::new_with_adaptive_leak(
+                BDS8_EF2_REFERENCE, invalid,
+            ).is_err());
+        }
     }
 
     #[test]
