@@ -49,8 +49,8 @@ def _fft(values: list[complex]) -> list[complex]:
     return values
 
 def design_interpolator(osr: int, attenuation_db: float=80.0,
-                        passband_edge_input_nyquist: float=0.90,
-                        stopband_edge_input_nyquist: float=1.10) -> FirCandidate:
+                        passband_edge_input_nyquist: float=0.95,
+                        stopband_edge_input_nyquist: float=1.05) -> FirCandidate:
     """Design a linear-phase interpolation prototype with DC gain=OSR.
 
     Edge parameters are fractions of the original input Nyquist frequency.
