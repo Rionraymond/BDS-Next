@@ -247,3 +247,76 @@ mod tests {
         assert!(parse_records(&bytes).is_err());
     }
 }
+
+
+#[cfg(test)]
+mod adversarial_tests {
+    use super::parse_records;
+
+    fn record(id: u16, flags: u16, kind: u8, value: &[u8], out: &mut Vec<u8>) {
+        let padded = (value.len() + 7) & !7;
+        let start = out.len();
+        out.resize(start + 16 + padded, 0);
+        out[start..start + 2].copy_from_slice(&id.to_le_bytes());
+        out[start + 2..start + 4].copy_from_slice(&flags.to_le_bytes());
+        out[start + 4] = kind;
+        out[start + 8..start + 16].copy_from_slice(&(value.len() as u64).to_le_bytes());
+        out[start + 16..start + 16 + value.len()].copy_from_slice(value);
+    }
+
+    fn required(out: &mut Vec<u8>) {
+        record(15, 0, 1, b"WAV", out);
+        record(13, 0, 5, b"{}", out);
+    }
+
+    #[test]
+    fn skips_unknown_optional_but_rejects_unknown_mandatory() {
+        let mut optional = Vec::new();
+        required(&mut optional);
+        record(60000, 0, 4, &[1, 2, 3], &mut optional);
+        assert!(parse_records(&optional).is_ok());
+
+        let mut mandatory = Vec::new();
+        required(&mut mandatory);
+        record(60000, 1, 4, &[1, 2, 3], &mut mandatory);
+        assert!(parse_records(&mandatory).is_err());
+    }
+
+    #[test]
+    fn rejects_duplicate_singleton_records() {
+        let mut bytes = Vec::new();
+        required(&mut bytes);
+        record(1, 0, 1, b"First", &mut bytes);
+        record(1, 0, 1, b"Second", &mut bytes);
+        assert!(parse_records(&bytes).is_err());
+    }
+
+    #[test]
+    fn rejects_invalid_utf8_and_truncated_record() {
+        let mut invalid_utf8 = Vec::new();
+        required(&mut invalid_utf8);
+        record(1, 0, 1, &[0xff, 0xfe], &mut invalid_utf8);
+        assert!(parse_records(&invalid_utf8).is_err());
+
+        let mut truncated = Vec::new();
+        required(&mut truncated);
+        record(1, 0, 1, b"Title", &mut truncated);
+        truncated.pop();
+        assert!(parse_records(&truncated).is_err());
+    }
+
+    #[test]
+    fn rejects_reserved_metadata_flags_and_bytes() {
+        let mut bad_flags = Vec::new();
+        required(&mut bad_flags);
+        record(1, 2, 1, b"Title", &mut bad_flags);
+        assert!(parse_records(&bad_flags).is_err());
+
+        let mut bad_reserved = Vec::new();
+        required(&mut bad_reserved);
+        record(1, 0, 1, b"Title", &mut bad_reserved);
+        let offset = bad_reserved.len() - 16 - 8;
+        bad_reserved[offset + 5] = 1;
+        assert!(parse_records(&bad_reserved).is_err());
+    }
+}
