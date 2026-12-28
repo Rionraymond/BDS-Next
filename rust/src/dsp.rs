@@ -472,6 +472,43 @@ mod tests {
     }
 
     #[test]
+    fn fir_design_matches_python_reference_rate_and_cutoff_matrix() {
+        // Values are shared golden fixtures with tools/fir_design.py.
+        let fixtures = [
+            (32, 44_100, None, None, 3455usize, 20_000.0, 2_050.0,
+             -1.5638875335997152e-5, 0.9535120205919677),
+            (32, 96_000, None, None, 3211usize, 43_200.0, 4_800.0,
+             -1.5150410015524397e-5, 0.9500031506359979),
+            (64, 48_000, None, None, 6421usize, 21_600.0, 2_400.0,
+             -1.5150406488954683e-5, 0.9500029295032144),
+            (64, 192_000, None, None, 6421usize, 86_400.0, 9_600.0,
+             -1.5150406488954683e-5, 0.9500029295032144),
+            (64, 384_000, None, None, 6421usize, 172_800.0, 19_200.0,
+             -1.5150406488954683e-5, 0.9500029295032144),
+            (64, 768_000, None, None, 6421usize, 345_600.0, 38_400.0,
+             -1.5150406488954683e-5, 0.9500029295032144),
+            (64, 1_536_000, None, None, 6421usize, 691_200.0, 76_800.0,
+             -1.5150406488954683e-5, 0.9500029295032144),
+            (64, 192_000, Some(30_000.0), None, 6421usize, 30_000.0, 9_600.0,
+             9.162351073919486e-6, 0.36251074088436763),
+        ];
+        for (osr, rate, cutoff, transition, count, expected_cutoff, expected_transition,
+             first_tap, center_tap) in fixtures {
+            let design = design_interpolator_for_rate(
+                osr, rate, cutoff, transition, 80.0,
+            ).unwrap();
+            assert_eq!(design.taps.len(), count, "OSR={osr}, rate={rate}");
+            assert!((design.source_cutoff_hz - expected_cutoff).abs() < 1e-9);
+            assert!((design.transition_hz - expected_transition).abs() < 1e-9);
+            assert!((design.taps[0] - first_tap).abs() < 1e-13);
+            assert!((design.taps[count / 2] - center_tap).abs() < 1e-12);
+            assert!((design.taps.iter().sum::<f64>() - osr as f64).abs() < 1e-9);
+            assert!(design.taps.iter().zip(design.taps.iter().rev())
+                .all(|(left, right)| (left - right).abs() < 1e-13));
+        }
+    }
+
+    #[test]
     fn bds8_accepts_low_rate_pcm_but_bds4_does_not() {
         assert!(ChannelEncoder::new(Profile::Bds8, 32_000, None, None).is_ok());
         assert!(matches!(ChannelEncoder::new(Profile::Bds4, 32_000, None, None), Err(DspError::InvalidProfileRate)));

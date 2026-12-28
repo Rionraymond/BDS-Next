@@ -630,6 +630,27 @@ mod tests {
     }
 
     #[test]
+    fn dsd_resampler_rate_matrix_preserves_duration_and_dc_after_alignment() {
+        for native_rate in [2_822_400, 5_644_800, 11_289_600, 22_579_200] {
+            let mut converter = DsdToPcm::default_for_rate(native_rate).unwrap();
+            assert_eq!(converter.filter.taps.len(), 7373);
+            let bits = vec![1; 20_000];
+            let mut causal = converter.process_bits(&bits).unwrap().samples;
+            causal.extend(converter.flush().unwrap().samples);
+            let expected = (20_000u64 * DSD_RATIO_UP).div_ceil(DSD_RATIO_DOWN) as usize;
+            let aligned = advance_fractional_delay(
+                &causal, converter.group_delay_output_frames(), expected,
+            ).unwrap();
+            assert_eq!(aligned.len(), expected, "native DSD rate {native_rate}");
+            assert!(aligned.iter().all(|sample| sample.is_finite()));
+            for (index, sample) in aligned[100..aligned.len() - 100].iter().enumerate() {
+                assert!((*sample - 1.0).abs() < 1e-5,
+                    "native rate {native_rate}, settled sample {} = {sample}", index + 100);
+            }
+        }
+    }
+
+    #[test]
     fn dsf_byte_unpacking_is_lsb_first() {
         assert_eq!(unpack_dsf_byte_lsb_first(0b0000_0001), [1, -1, -1, -1, -1, -1, -1, -1]);
         assert_eq!(unpack_dsf_byte_lsb_first(0b1000_0000), [-1, -1, -1, -1, -1, -1, -1, 1]);
