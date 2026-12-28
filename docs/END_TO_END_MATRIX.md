@@ -13,3 +13,9 @@ Each case includes a 512-frame warmup and a 1,024-frame coherent analysis window
 Unlike the raw-symbol PSD diagnostic, these values are measured on reconstructed source-rate PCM. They are therefore more relevant to the intended output, but still belong to an experimental Python reference chain. The analysis window is taken from a continuous steady-state tone after a finite warmup; this is not a finite-program offline render. The current reference reports but does not compensate fractional FIR delay and does not flush the complete filter/modulator tail. The short coherent records and current residual definitions are diagnostic, not standardized analyzer measurements.
 
 Compare amplitude and frequency trends within this matrix; do not interpret any single number as a production codec specification. Follow-up work must establish delay alignment, finite-input tail handling, alias rejection, transient response, long-run stability, and independent measurement before any coefficient tuning or fidelity claim.
+
+## Finite-stream FIR tail contract
+
+The reconstruction reference now exposes an explicit `flush()` operation. After the final real ternary symbol, it feeds exactly `tap_count - 1` neutral symbols through the FIR so the finite convolution tail is emitted. The flush operation is idempotent; additional processing is rejected until `reset()` starts a new stream. The injected neutral symbols are included in the high-rate processed-symbol counter.
+
+This establishes the reconstruction filter's finite-input tail behavior only. It does not yet flush the interpolation FIR and modulator as one coordinated end-to-end operation, nor does it align/trim the combined chain's fractional group delay. Those remain separate integration tasks.
