@@ -53,10 +53,10 @@ jobs:
       - name: Benchmark optimized Rust DSP pipeline
         working-directory: rust
         run: |
-          cargo run --release --example benchmark_dsp -- BDS4 44100 512
-          cargo run --release --example benchmark_dsp -- BDS8 48000 512
-          cargo run --release --example benchmark_dsp -- BDS8 192000 512
-          cargo run --release --example benchmark_dsp -- BDS8 1536000 512
+          cargo run --release --example benchmark_dsp -- BDS4 44100 4096
+          cargo run --release --example benchmark_dsp -- BDS8 48000 4096
+          cargo run --release --example benchmark_dsp -- BDS8 192000 4096
+          cargo run --release --example benchmark_dsp -- BDS8 1536000 4096
       - name: Test deterministic DSP stimulus generators
         run: python3 -m unittest discover -s ../tools -p 'test_*.py' -v
       - name: Run reference DSP baseline matrix
