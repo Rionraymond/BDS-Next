@@ -18,9 +18,15 @@ Persistent implementation handoff log. Update after every completed roadmap step
 - BDLR v1 timed-lyrics validation: header/version/flags, cue bounds, UTF-8, timestamp ordering, padding, and exact end-of-record.
 - Tests for malformed JSON, type mismatch, artwork length, BDLR timestamp order, non-zero padding, and trailing bytes.
 
+### Additional work completed
+- Added adversarial tests for unknown optional and mandatory records, duplicate singleton records, malformed UTF-8, truncated metadata, and reserved flags/bytes.
+- Optimized stream-reader metadata ownership to avoid a second full metadata copy.
+- Fixed undersized-buffer handling: the reader rewinds to the chunk start, allowing the caller to retry with a sufficiently large buffer.
+- Added a regression test for the undersized-buffer retry path.
+- Latest GitHub Actions run `52271200738` for commit `9a2399642d9ba719509ce1786a98fe8d3680f350` passed formatting, 9 metadata unit tests, 10 integration tests, and Clippy.
+
 ### Remaining in Step 3
-- Broader adversarial tests for unknown optional/mandatory records, duplicate singleton records, malformed UTF-8, and overflow/truncation boundaries.
-- Review metadata semantics against source_kind/profile and conversion provenance.
+- Review metadata semantics against source_kind/profile and conversion provenance without inventing JSON keys not defined by the frozen spec.
 - Additional parser/index corruption and stream-reader recovery tests.
 - Step 2 still has the previously documented seekable-only reader and in-memory writer index limitations.
 
@@ -57,7 +63,7 @@ Persistent implementation handoff log. Update after every completed roadmap step
 
 1. [x] BDSN v1 seekable writer and parser round-trip tests — CI passed.
 2. [x] Initial bounded-memory sequential reader — CI passed; 9 integration tests passed. Non-seekable adapters and bounded-memory writer index remain pending.
-3. [~] Metadata registry, JSON, artwork, and BDLR validation implemented; CI passed. Broader adversarial and cross-field validation remain.
+3. [~] Metadata registry, JSON, artwork, BDLR, and adversarial validation implemented; latest CI passed (9 metadata unit tests, 10 integration tests). Cross-field validation and further parser/index corruption tests remain.
 4. [ ] BDS4/BDS8 DSP design, implementation, and independent fidelity validation.
 5. [ ] WAV/FLAC/ALAC/DSF adapters and DSD-to-PCM conversion.
 6. [ ] Rust/WASM integration and browser application.
