@@ -49,7 +49,7 @@ impl Header {
         let frame_count=u64le(bytes,20);let payload_size=u64le(bytes,28);
         let payload_crc32=u32le(bytes,36);let metadata_size=u32le(bytes,40);
         if sample_rate==0||frame_count==0||payload_size==0{return Err(Error::Invalid("BDS1 zero rate/frame/payload field"));}
-        if !(1..=8).contains(&channels){return Err(Error::Invalid("BDS1 channel count"));}
+        if channels!=2{return Err(Error::Unsupported("BDS1 legacy codec currently supports stereo files only"));}
         if !matches!(bit_depth,16|24){return Err(Error::Unsupported("BDS1 PCM bit depth; supported values are 16 and 24"));}
         let profile=Profile::from_osr(osr)?;
         if profile==Profile::Bds4 && !(44_100..=96_000).contains(&sample_rate){return Err(Error::Invalid("BDS4 sample rate must be 44.1–96 kHz"));}
@@ -109,7 +109,7 @@ pub struct WriterConfig{pub sample_rate:u32,pub bit_depth:u8,pub channels:u8,pub
 pub struct BdsWriter<W:Write+Seek>{sink:W,config:WriterConfig,metadata:Vec<u8>,payload_written:u64,crc:u32,last_byte:Option<u8>}
 impl<W:Write+Seek>BdsWriter<W>{
     pub fn new(mut sink:W,config:WriterConfig,metadata:&Value)->Result<Self,Error>{
-        if config.sample_rate==0||config.frame_count==0||!(1..=8).contains(&config.channels)||!matches!(config.bit_depth,16|24){return Err(Error::Invalid("BDS1 writer configuration"));}
+        if config.sample_rate==0||config.frame_count==0||config.channels!=2||!matches!(config.bit_depth,16|24){return Err(Error::Invalid("BDS1 writer configuration"));}
         if config.profile==Profile::Bds4 && !(44_100..=96_000).contains(&config.sample_rate){return Err(Error::Invalid("BDS4 sample rate must be 44.1–96 kHz"));}
         if !metadata.is_object(){return Err(Error::Invalid("BDS1 metadata must be JSON object"));}
         if let Some(value)=metadata.get("osr"){if value.as_u64()!=Some(config.profile.osr() as u64){return Err(Error::Invalid("BDS1 writer metadata OSR mismatch"));}}
