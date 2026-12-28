@@ -41,7 +41,7 @@ impl<R: Read + Seek> BdsnStreamReader<R> {
         input.read_exact(&mut prefix[FILE_HEADER_SIZE..]).map_err(|_| Error::Truncated("metadata area"))?;
         let header = Header::parse_with_file_size(&prefix, file_size)?;
         crate::metadata::parse_records(&prefix[FILE_HEADER_SIZE..])?;
-        let metadata = prefix[FILE_HEADER_SIZE..].to_vec();
+        let metadata = prefix.split_off(FILE_HEADER_SIZE);
         if header.chunk_count > MAX_STREAM_CHUNKS { return Err(Error::Invalid("stream reader chunk-count safety limit")); }
         input.seek(SeekFrom::Start(header.data_offset)).map_err(|_| Error::Io("seek audio data"))?;
         Ok(Self { input, header, metadata, file_size, next_sequence: 0, next_frame: 0 })
@@ -75,7 +75,10 @@ impl<R: Read + Seek> BdsnStreamReader<R> {
         header_for_crc[44..48].fill(0);
         if crc32::checksum(&header_for_crc) != u32le(&h, 44) { return Err(Error::Checksum("chunk header")); }
         let payload_len = usize::try_from(payload_length).map_err(|_| Error::Overflow("stream payload usize"))?;
-        if payload_buffer.len() < payload_len { return Err(Error::Invalid("caller payload buffer too small")); }
+        if payload_buffer.len() < payload_len {
+            self.input.seek(SeekFrom::Start(offset)).map_err(|_| Error::Io("rewind undersized chunk read"))?;
+            return Err(Error::Invalid("caller payload buffer too small"));
+        }
         let payload = &mut payload_buffer[..payload_len];
         self.input.read_exact(payload).map_err(|_| Error::Truncated("audio chunk payload"))?;
         if crc32::checksum(payload) != u32le(&h, 40) { return Err(Error::Checksum("audio chunk payload")); }
