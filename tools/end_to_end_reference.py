@@ -28,7 +28,12 @@ class StereoEndToEndReference:
         interpolation_delay = (
             self.encoder.left.filter_candidate.group_delay_output_samples / osr)
         reconstruction_delay = self.left_reconstructor.group_delay_input_samples
+        self.interpolation_delay_input_samples = interpolation_delay
+        self.reconstruction_delay_input_samples = reconstruction_delay
         self.filter_delay_input_samples = interpolation_delay + reconstruction_delay
+        self.integer_delay_input_samples = math.floor(self.filter_delay_input_samples)
+        self.fractional_delay_input_samples = (
+            self.filter_delay_input_samples - self.integer_delay_input_samples)
         self.input_frames_processed = 0
 
     def reset(self) -> None:
