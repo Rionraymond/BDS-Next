@@ -46,18 +46,12 @@ def _group_summary(cases: list[dict]) -> list[dict]:
     return summaries
 
 
-def _normalize_channel_metrics(channel: dict) -> None:
-    """Use JSON null for undefined dB ratios; never serialize +/-infinity."""
-    keys = ("gain_db", "thdn_db",
-            "in_band_residual_db_relative_to_fundamental",
-            "above_cutoff_residual_db_relative_to_fundamental")
+def _mark_untracked_channel(channel: dict) -> None:
+    """Represent an absent fundamental as unavailable, never as a great/bad dB score."""
     if channel["fundamental_peak"] <= 1e-12:
-        for key in keys:
-            channel[key] = None
-        return
-    for key in keys:
-        value = channel[key]
-        if value is not None and not math.isfinite(value):
+        for key in ("gain_db", "thdn_db",
+                    "in_band_residual_db_relative_to_fundamental",
+                    "above_cutoff_residual_db_relative_to_fundamental"):
             channel[key] = None
 
 
@@ -78,8 +72,8 @@ def run_matrix(frames: int = 256, warmup: int = 256) -> dict:
                         case["frequency_fraction_of_nyquist"] = fraction
                         case["left_tracking_valid"] = case["left"]["fundamental_peak"] > 1e-12
                         case["right_tracking_valid"] = case["right"]["fundamental_peak"] > 1e-12
-                        _normalize_channel_metrics(case["left"])
-                        _normalize_channel_metrics(case["right"])
+                        _mark_untracked_channel(case["left"])
+                        _mark_untracked_channel(case["right"])
                         cases.append(case)
     return {
         "status": "experimental_reconstructed_pcm_topology_phase_comparison",
