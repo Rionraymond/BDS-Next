@@ -23,28 +23,32 @@ class MemoryWritable {
   async close() { this.closed = true; }
 }
 
-test("finalization appends tail and patches only the 44-byte BDS1 header", async () => {
+test("finalization appends the final payload tail and patches header plus equal-length metadata", async () => {
   const writable = new MemoryWritable();
-  const metadata = new TextEncoder().encode('{"codec":"BDS"}');
-  const prefix = new Uint8Array(44 + metadata.length);
-  prefix.set(metadata, 44);
+  const placeholderMetadata = new TextEncoder().encode('{"codec":"BDS","x":0}');
+  const finalMetadata = new TextEncoder().encode('{"codec":"BDS","x":1}');
+  assert.equal(finalMetadata.length, placeholderMetadata.length);
+  const prefix = new Uint8Array(44 + placeholderMetadata.length);
+  prefix.set(placeholderMetadata, 44);
   await writable.write(prefix);
   const payload = Uint8Array.from([121, 46, 202, 121, 242]);
   await writable.write(payload.subarray(0, 2));
   await writable.write(payload.subarray(2));
 
-  const finalParts = new Uint8Array(44 + 1);
+  const finalParts = new Uint8Array(44 + finalMetadata.length + 1);
   finalParts.set(new TextEncoder().encode("BDS1"), 0);
   finalParts[4] = 1;
   finalParts[6] = 44;
-  finalParts[44] = 121;
+  new DataView(finalParts.buffer).setUint32(40, finalMetadata.length, true);
+  finalParts.set(finalMetadata, 44);
+  finalParts[44 + finalMetadata.length] = 121;
   await finalizeBdsFile(writable, finalParts);
 
   assert.equal(writable.closed, true);
-  assert.equal(writable.bytes.length, 44 + metadata.length + payload.length + 1);
+  assert.equal(writable.bytes.length, 44 + finalMetadata.length + payload.length + 1);
   assert.deepEqual(writable.bytes.subarray(0, 4), new TextEncoder().encode("BDS1"));
-  assert.deepEqual(writable.bytes.subarray(44, 44 + metadata.length), metadata);
-  assert.deepEqual(writable.bytes.subarray(44 + metadata.length), Uint8Array.from([...payload, 121]));
+  assert.deepEqual(writable.bytes.subarray(44, 44 + finalMetadata.length), finalMetadata);
+  assert.deepEqual(writable.bytes.subarray(44 + finalMetadata.length), Uint8Array.from([...payload, 121]));
 });
 
 test("finalization rejects a truncated header", async () => {
