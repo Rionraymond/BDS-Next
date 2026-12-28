@@ -32,7 +32,7 @@
 - wasm-bindgen APIs for both buffered and streaming stereo PCM encoding; the streaming API returns only completed payload chunks and the final header/tail.
 - Vite browser app with a dedicated worker, progress/cancellation, stereo 16/24-bit integer PCM WAV input, and .bds download.
 - CI has built the browser bundle and passed a WASM smoke test that validates BDS1 header geometry, metadata identity, and payload CRC32.
-- The browser uses a streaming BDS1 writer and writes bounded payload blocks directly to a user-selected file via the File System Access API, patching the existing 44-byte header at finalization. Browsers without that API use a 256 MiB Blob fallback. DSD/DSF and FLAC are not supported by the browser UI.
+- The browser uses a streaming BDS1 writer and writes bounded payload blocks directly to a user-selected file via the File System Access API, or a temporary OPFS file where the picker is unavailable. Only browsers without both APIs use a 256 MiB Blob fallback. The existing 44-byte header is patched at finalization. DSD/DSF and FLAC are not supported by the browser UI.
 - A Rust regression test compares streaming and buffered encoder output byte-for-byte; a WASM smoke test performs the same parity check.
 
 ## Validation and research status
@@ -52,14 +52,12 @@
 4. Optimize the Rust DSP path only after selecting a defensible quality baseline. Benchmark at 44.1 kHz through 1.536 MHz and define realistic offline/real-time targets.
 5. Test the File System Access API streaming path on supported browsers, add bounded OPFS fallback where useful, and verify cancellation/error cleanup while preserving the existing 44-byte BDS1 header and contiguous payload.
 6. Add browser DSD/DSF input only after a bounded-memory, delay-compensated conversion path and precision/quantization policy are validated. FLAC support also remains open.
-7. Implement the BDS1 audio decoder: incremental radix-3 unpacking, stereo symbol deinterleave, profile-matched reconstruction/decimation, latency/gain handling, and streaming output. The current BDS1 parser is not a complete audio decoder.
-8. Verify BDS1 interoperability with independent readers/writers and complete objective plus listening validation.
+7. Verify BDS1 interoperability with independent readers/writers and complete objective plus listening validation.
 
 ## Release gates
 
 - No encoder profile is production-approved.
 - Experimental DSD/DSF conversion is implemented but not fully qualified or integrated into the browser encoder.
 - The browser WAV encoder has a streaming file-output path and a 256 MiB memory fallback; it remains experimental and needs cross-browser and long-file testing.
-- A complete BDS1 audio decoder and browser playback path are not yet implemented; the current Rust reconstruction stage is a reference/encoder diagnostic primitive.
 - Python reference performance is not real-time. Rust throughput must be judged from the current benchmark matrix.
 - Successful compilation, container parsing, and CRC validation do not prove audio transparency or bit-perfect playback.

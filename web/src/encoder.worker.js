@@ -1,5 +1,6 @@
 import init, { WasmBdsStreamEncoder } from "../pkg/bds_core.js";
 import { parseWavHeader, decodePcmChunk } from "./wav.js";
+import { finalizeBdsFile } from "./output.js";
 
 let cancelRequested = false;
 
@@ -17,6 +18,9 @@ async function encode({ file, requestedProfile, outputHandle }) {
   cancelRequested = false;
   let encoder = null;
   let writable = null;
+  let opfsDirectory = null;
+  let opfsName = null;
+  let opfsHandle = null;
   try {
     await init();
     const wav = await inspectWav(file);
@@ -51,10 +55,30 @@ async function encode({ file, requestedProfile, outputHandle }) {
     if (outputHandle) {
       writable = await outputHandle.createWritable();
       await writable.write(prefix);
-    } else {
+    } else if (navigator.storage && typeof navigator.storage.getDirectory === "function") {
+      try {
+        opfsDirectory = await navigator.storage.getDirectory();
+        opfsName = `bds-next-${crypto.randomUUID()}.tmp`;
+        opfsHandle = await opfsDirectory.getFileHandle(opfsName, { create: true });
+        writable = await opfsHandle.createWritable();
+        await writable.write(prefix);
+      } catch (_) {
+        if (writable) {
+          try { await writable.abort(); } catch (_) { /* fall back to memory */ }
+        }
+        if (opfsDirectory && opfsName) {
+          try { await opfsDirectory.removeEntry(opfsName); } catch (_) { /* no partial file remains */ }
+        }
+        writable = null;
+        opfsDirectory = null;
+        opfsName = null;
+        opfsHandle = null;
+      }
+    }
+    if (!writable) {
       if (estimatedSize > memoryLimit) {
         throw new Error(
-          `Estimated BDS output is ${formatBytes(estimatedSize)}. This browser has no direct file-save API; memory fallback is limited to 256 MiB.`,
+          `Estimated BDS output is ${formatBytes(estimatedSize)}. This browser has no file-save or OPFS spool API; memory fallback is limited to 256 MiB.`,
         );
       }
       chunks.push(prefix);
@@ -65,6 +89,9 @@ async function encode({ file, requestedProfile, outputHandle }) {
       if (cancelRequested) {
         encoder.abort();
         if (writable) await writable.abort();
+        if (opfsDirectory && opfsName) {
+          try { await opfsDirectory.removeEntry(opfsName); } catch (_) { /* best-effort temp cleanup */ }
+        }
         self.postMessage({ type: "cancelled" });
         return;
       }
@@ -88,6 +115,9 @@ async function encode({ file, requestedProfile, outputHandle }) {
     if (cancelRequested) {
       encoder.abort();
       if (writable) await writable.abort();
+      if (opfsDirectory && opfsName) {
+        try { await opfsDirectory.removeEntry(opfsName); } catch (_) { /* best-effort temp cleanup */ }
+      }
       self.postMessage({ type: "cancelled" });
       return;
     }
@@ -97,19 +127,31 @@ async function encode({ file, requestedProfile, outputHandle }) {
     const finalHeader = finalParts.subarray(0, 44);
     const finalPayloadTail = finalParts.subarray(44);
     if (writable) {
-      if (finalPayloadTail.byteLength) await writable.write(finalPayloadTail);
-      await writable.seek(0);
-      await writable.write(finalHeader);
-      await writable.close();
+      await finalizeBdsFile(writable, finalParts);
       writable = null;
-      self.postMessage({
-        type: "done",
-        savedDirectly: true,
-        fileName: outputHandle.name,
-        sizeLabel: formatBytes(estimatedSize),
-        stats,
-        detail: `${profile} · ${wav.sampleRate.toLocaleString()} Hz · ${wav.bitDepth}-bit · ${wav.frameCount.toLocaleString()} frames · BDS1 v1 · streamed to disk`,
-      });
+      if (outputHandle) {
+        self.postMessage({
+          type: "done",
+          savedDirectly: true,
+          fileName: outputHandle.name,
+          sizeLabel: formatBytes(estimatedSize),
+          stats,
+          detail: `${profile} · ${wav.sampleRate.toLocaleString()} Hz · ${wav.bitDepth}-bit · ${wav.frameCount.toLocaleString()} frames · BDS1 v1 · streamed to selected file`,
+        });
+      } else {
+        const blob = await opfsHandle.getFile();
+        try { await opfsDirectory.removeEntry(opfsName); } catch (_) { /* File snapshot remains available */ }
+        opfsDirectory = null;
+        opfsName = null;
+        opfsHandle = null;
+        self.postMessage({
+          type: "done",
+          blob,
+          sizeLabel: formatBytes(blob.size),
+          stats,
+          detail: `${profile} · ${wav.sampleRate.toLocaleString()} Hz · ${wav.bitDepth}-bit · ${wav.frameCount.toLocaleString()} frames · BDS1 v1 · streamed through temporary OPFS storage`,
+        });
+      }
     } else {
       chunks[0].set(finalHeader, 0);
       if (finalPayloadTail.byteLength) chunks.push(finalPayloadTail);
@@ -126,6 +168,9 @@ async function encode({ file, requestedProfile, outputHandle }) {
     encoder?.abort();
     if (writable) {
       try { await writable.abort(); } catch (_) { /* preserve original error */ }
+    }
+    if (opfsDirectory && opfsName) {
+      try { await opfsDirectory.removeEntry(opfsName); } catch (_) { /* best-effort temp cleanup */ }
     }
     throw error;
   }

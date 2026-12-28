@@ -36,6 +36,6 @@ The build script runs wasm-pack against ../rust and writes generated bindings in
 
 ## Memory and quality limitations
 
-The browser uses the streaming Rust BDS writer. In Chrome/Edge, the user-selected File System Access API destination receives the prefix and bounded payload blocks directly; the final 44-byte header is patched at offset zero after CRC32 finalization. The browser does not retain the complete output in WASM memory on this path. Browsers without File System Access API use a Blob fallback limited to an estimated 256 MiB. Both paths preserve the same contiguous BDS1 v1 payload.
+The browser uses the streaming Rust BDS writer. In Chrome/Edge, the user-selected File System Access API destination receives the prefix and bounded payload blocks directly. Where that picker is unavailable, the worker uses a temporary Origin Private File System (OPFS) file and exposes the completed file as a download Blob. Only browsers without both storage APIs use the 256 MiB in-memory fallback. All paths patch the existing 44-byte header at finalization and preserve the same contiguous BDS1 v1 payload.
 
 The DSP coefficients are experimental. Measured low-level THD+N/tracking is not acceptable for a high-resolution release. Successful encoding does not imply lossless, transparent, or bit-perfect output.
