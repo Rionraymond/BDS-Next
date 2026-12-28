@@ -29,18 +29,43 @@ def _minimal_period(values: tuple[int, ...]) -> int | None:
     return candidate if len(values) % candidate == 0 and candidate < len(values) else None
 
 
-def _spectrum_metrics(symbols: tuple[int, ...]) -> dict:
+def _spectrum_metrics(symbols: tuple[int, ...],
+                      excluded_bins: tuple[int, ...] = (),
+                      osr: int | None = None) -> dict:
     spectrum = analyze_spectrum(symbols, 1.0, "rectangular")
-    # Exclude DC; retain Nyquist as a valid discrete-time component.
-    candidates = range(1, len(spectrum.amplitude_peak))
-    peak_bin = max(candidates, key=lambda k: spectrum.amplitude_peak[k])
-    peak = spectrum.amplitude_peak[peak_bin]
-    return {
-        "dominant_spur_bin": peak_bin,
-        "dominant_spur_cycles_per_symbol": peak_bin / len(symbols),
-        "dominant_spur_peak": peak,
-        "dominant_spur_dbfs_peak": 20.0 * math.log10(max(peak, 1e-300)),
-    }
+    excluded = set(excluded_bins)
+    all_bins = [k for k in range(1, len(spectrum.amplitude_peak))
+                if k not in excluded]
+    if not all_bins:
+        raise ValueError("spectrum has no bins available for spur analysis")
+
+    def peak_metrics(bins: list[int], prefix: str) -> dict:
+        if not bins:
+            return {
+                f"{prefix}_bin": None,
+                f"{prefix}_cycles_per_symbol": None,
+                f"{prefix}_peak": 0.0,
+                f"{prefix}_dbfs_peak": -math.inf,
+            }
+        peak_bin = max(bins, key=lambda k: spectrum.amplitude_peak[k])
+        peak = spectrum.amplitude_peak[peak_bin]
+        return {
+            f"{prefix}_bin": peak_bin,
+            f"{prefix}_cycles_per_symbol": peak_bin / len(symbols),
+            f"{prefix}_peak": peak,
+            f"{prefix}_dbfs_peak": 20.0 * math.log10(max(peak, 1e-300)),
+        }
+
+    result = peak_metrics(all_bins, "dominant_spur")
+    if osr is not None:
+        if osr not in (32, 64):
+            raise ValueError("OSR must be 32 or 64")
+        input_nyquist_bin = len(symbols) // (2 * osr)
+        inband = [k for k in all_bins if k <= input_nyquist_bin]
+        outband = [k for k in all_bins if k > input_nyquist_bin]
+        result.update(peak_metrics(inband, "dominant_inband_spur"))
+        result.update(peak_metrics(outband, "dominant_out_of_band_spur"))
+    return result
 
 
 def run_profile(config, record_symbols: int = RECORD) -> dict:
@@ -64,7 +89,7 @@ def run_profile(config, record_symbols: int = RECORD) -> dict:
             "symbol_minus_fraction": result.symbol_minus / record_symbols,
             "symbol_zero_fraction": result.symbol_zero / record_symbols,
             "symbol_plus_fraction": result.symbol_plus / record_symbols,
-            **_spectrum_metrics(result.symbols),
+            **_spectrum_metrics(result.symbols, (tone_bin,), config.osr),
         })
 
     idle_results = []
@@ -81,7 +106,7 @@ def run_profile(config, record_symbols: int = RECORD) -> dict:
             "overload_count": result.overload_count,
             "clipped_input_count": result.clipped_input_count,
             "exact_tail_period_symbols": _minimal_period(tail),
-            **_spectrum_metrics(tail),
+            **_spectrum_metrics(tail, osr=config.osr),
         })
     return {
         "profile": config.name,
