@@ -500,6 +500,7 @@ fn u64le(bytes: &[u8], offset: usize) -> u64 {
     u64::from_le_bytes(bytes[offset..offset + 8].try_into().unwrap())
 }
 
+#[cfg(test)]
 fn advance_fractional_delay(
     samples: &[f64], delay_frames: f64, output_frames: usize,
 ) -> Result<Vec<f64>, DsdError> {
