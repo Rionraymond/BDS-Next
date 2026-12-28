@@ -253,32 +253,7 @@ impl<R: Read + Seek> BdsStreamDecoder<R> {
         let header = reader.header.clone();
         let metadata = reader.metadata.clone();
         let osr = header.osr as usize;
-        let design = if let Some(filter) = metadata.get("interpolator_filter") {
-            if filter.get("design").and_then(Value::as_str) != Some("kaiser-windowed-sinc")
-                || filter.get("revision").and_then(Value::as_u64) != Some(2) {
-                return Err(DecoderError::FilterMetadataMismatch);
-            }
-            let cutoff = filter.get("source_cutoff_hz").and_then(Value::as_f64)
-                .ok_or(DecoderError::FilterMetadataMismatch)?;
-            let transition = filter.get("transition_hz").and_then(Value::as_f64)
-                .ok_or(DecoderError::FilterMetadataMismatch)?;
-            let attenuation = filter.get("attenuation_target_db").and_then(Value::as_f64)
-                .ok_or(DecoderError::FilterMetadataMismatch)?;
-            let design = design_interpolator_for_rate(
-                osr, header.sample_rate, Some(cutoff), Some(transition), attenuation,
-            )?;
-            let tap_count = filter.get("tap_count").and_then(Value::as_u64)
-                .ok_or(DecoderError::FilterMetadataMismatch)?;
-            let group_delay = filter.get("group_delay_output_samples").and_then(Value::as_f64)
-                .ok_or(DecoderError::FilterMetadataMismatch)?;
-            if tap_count != design.taps.len() as u64
-                || (group_delay - design.group_delay_output_samples).abs() > 1e-9 {
-                return Err(DecoderError::FilterMetadataMismatch);
-            }
-            design
-        } else {
-            design_interpolator_for_rate(osr, header.sample_rate, None, None, 80.0)?
-        };
+        let design = decoder_filter_design(osr, header.sample_rate, &metadata)?;
         let delay_symbols_f = design.group_delay_output_samples;
         if !delay_symbols_f.is_finite() || delay_symbols_f < 0.0 || delay_symbols_f.fract() != 0.0 {
             return Err(DecoderError::DelayNotFrameAligned);
@@ -517,9 +492,12 @@ mod tests {
         let mut decoder = BdsBlockDecoder::new(
             &bytes[..crate::HEADER_SIZE], &bytes[metadata_start..payload_start],
         ).unwrap();
-        let mut payload = bytes[payload_start..].to_vec();
-        payload[0] ^= 1;
-        for chunk in payload.chunks(29) {
+        let mut bad_header = bytes[..crate::HEADER_SIZE].to_vec();
+        bad_header[36] ^= 1;
+        let mut decoder = BdsBlockDecoder::new(
+            &bad_header, &bytes[metadata_start..payload_start],
+        ).unwrap();
+        for chunk in bytes[payload_start..].chunks(29) {
             decoder.process_payload_chunk(chunk).unwrap();
         }
         assert!(matches!(
