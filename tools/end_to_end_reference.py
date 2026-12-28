@@ -25,6 +25,10 @@ class StereoEndToEndReference:
             osr, input_sample_rate, source_cutoff_hz, transition_hz)
         self.right_reconstructor = TernaryReconstructor(
             osr, input_sample_rate, source_cutoff_hz, transition_hz)
+        interpolation_delay = (
+            self.encoder.left.filter_candidate.group_delay_output_samples / osr)
+        reconstruction_delay = self.left_reconstructor.group_delay_input_samples
+        self.filter_delay_input_samples = interpolation_delay + reconstruction_delay
         self.input_frames_processed = 0
 
     def reset(self) -> None:
