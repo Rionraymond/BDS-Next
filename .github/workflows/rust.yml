@@ -64,6 +64,9 @@ jobs:
       - name: Benchmark production BDS1 streaming encoder
         working-directory: rust
         run: cargo run --release --example benchmark_encoder
+      - name: Benchmark bounded-memory BDS1 decoder
+        working-directory: rust
+        run: cargo run --release --example benchmark_decoder
       - name: Benchmark DSD 10/147 resampler
         working-directory: rust
         run: cargo run --release --example benchmark_dsd
