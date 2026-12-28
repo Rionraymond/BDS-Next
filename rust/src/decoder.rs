@@ -551,12 +551,27 @@ mod tests {
             let compare_frames = left.len();
             assert!(expected_left.len() >= reference_start + compare_frames);
             assert!(expected_right.len() >= reference_start + compare_frames);
-            assert!(decoded.left.iter()
+            let left_error = decoded.left.iter()
                 .zip(&expected_left[reference_start..reference_start + compare_frames])
-                .all(|(a, b)| (a - b).abs() < 1e-12), "{profile:?} left-channel alignment");
-            assert!(decoded.right.iter()
+                .map(|(a, b)| (a - b).abs()).fold(0.0_f64, f64::max);
+            let right_error = decoded.right.iter()
                 .zip(&expected_right[reference_start..reference_start + compare_frames])
-                .all(|(a, b)| (a - b).abs() < 1e-12), "{profile:?} right-channel alignment");
+                .map(|(a, b)| (a - b).abs()).fold(0.0_f64, f64::max);
+            let best_offset = |expected: &[f64]| {
+                (reference_start.saturating_sub(4)..=reference_start + 4)
+                    .filter(|offset| offset + compare_frames <= expected.len())
+                    .map(|offset| {
+                        let error = decoded.left.iter().zip(&expected[offset..offset + compare_frames])
+                            .map(|(a, b)| (a - b).abs()).fold(0.0_f64, f64::max);
+                        (error, offset)
+                    })
+                    .min_by(|a, b| a.0.total_cmp(&b.0))
+            };
+            assert!(left_error < 1e-12,
+                "{profile:?} left-channel alignment max_error={left_error:e}, best_offset={:?}",
+                best_offset(&expected_left));
+            assert!(right_error < 1e-12,
+                "{profile:?} right-channel alignment max_error={right_error:e}");
         }
     }
     #[test]
