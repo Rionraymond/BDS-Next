@@ -82,5 +82,7 @@ jobs:
         run: python3 ../tools/measure_topology_comparison.py --frames 256 --warmup 256
       - name: Measure delay-aligned broadband waveform error
         run: python3 ../tools/measure_waveform_alignment.py --frames 1024 --warmup 512
+      - name: Measure stereo integrity matrix
+        run: python3 ../tools/measure_stereo_integrity.py --frames 512 --warmup 512
       - name: Benchmark chunked Python reference pipeline
         run: python3 ../tools/benchmark_reference.py --frames 512 --chunk-frames 128
