@@ -347,3 +347,10 @@ After each completed roadmap step, update this file with date, commit, implement
 - **5 Source compatibility:** centralized BDS4 44.1–96 kHz validation, BDS8 positive-rate support, 16/24-bit precision checks, and DSD64/128/256/512 → PCM 192/384/768/1536 kHz mapping at 10/147. This is policy only; production DSD decimation remains unimplemented.
 - **6 Performance:** synthetic stereo multi-tone/silence/transient benchmark reports throughput, real-time factor and Python traced peak memory. It is not Rust/WASM performance or real-file validation.
 - Added combined regression tests and `docs/SIX_STAGE_VALIDATION.md`; all six diagnostics are included in CI. No arbitrary threshold is presented as quality certification.
+
+
+### Low-level feedback pole exploration (2026-12-28)
+- Added `tools/measure_low_level_candidates.py` to compare the existing BDS4/BDS8 baselines with four experimental second-order feedback pole pairs per profile.
+- Candidate coefficients are derived from conjugate homogeneous poles (r e^{\\pm j\\theta}): (a=2r\\cos(\\theta)), (b=-r^2), with radii 0.85/0.92 and angles 0.08/0.16 radians. The derivation characterizes the linear homogeneous recurrence only; it does not prove nonlinear quantizer-loop stability.
+- The 120-case matrix covers 0.0003/0.001/0.003/0.01 FS at 10%/30%/45% of source Nyquist, using coherent 8,192-symbol records. It reports in-band/upper-band raw-symbol residual, symbol-mean error, state peaks, and overload/clipping.
+- Existing baseline coefficients remain unchanged; no candidate is automatically promoted. The new CI step is an exploratory screening gate only. Reconstructed-PCM validation, broader stress, independent analysis, and listening remain mandatory.

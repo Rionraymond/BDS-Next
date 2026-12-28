@@ -50,5 +50,7 @@ jobs:
         run: python3 ../tools/measure_transient_response.py
       - name: Measure long-record modulator stability
         run: python3 ../tools/measure_long_run_stability.py
+      - name: Sweep experimental low-level feedback pole candidates
+        run: python3 ../tools/measure_low_level_candidates.py --record-symbols 8192
       - name: Benchmark chunked Python reference pipeline
         run: python3 ../tools/benchmark_reference.py --frames 512 --chunk-frames 128
