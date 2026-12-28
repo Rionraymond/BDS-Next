@@ -52,7 +52,7 @@ encodeButton.addEventListener("click", async () => {
   let outputHandle = null;
   if (typeof window.showSaveFilePicker === "function") {
     try {
-      const base = selectedFile.name.replace(/\\.wav$/i, "") || "audio";
+      const base = selectedFile.name.replace(/\.wav$/i, "") || "audio";
       outputHandle = await window.showSaveFilePicker({
         suggestedName: `${base}.bds`,
         types: [{
@@ -88,7 +88,7 @@ encodeButton.addEventListener("click", async () => {
         );
       } else {
         outputUrl = URL.createObjectURL(message.blob);
-        const base = selectedFile.name.replace(/\\.wav$/i, "");
+        const base = selectedFile.name.replace(/\.wav$/i, "");
         downloadLink.href = outputUrl;
         downloadLink.download = `${base}.bds`;
         downloadLink.textContent = `Download ${base}.bds (${message.sizeLabel})`;

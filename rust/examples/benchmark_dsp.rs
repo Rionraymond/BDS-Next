@@ -25,9 +25,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let start = Instant::now();
     let mut processed = 0usize;
-    const chunk_frames: usize = 2048;
-    for first in (0..frames).step_by(chunk_frames) {
-        let end = (first + chunk_frames).min(frames);
+    const CHUNK_FRAMES: usize = 2048;
+    for first in (0..frames).step_by(CHUNK_FRAMES) {
+        let end = (first + CHUNK_FRAMES).min(frames);
         let block = dsp.process(&left[first..end], &right[first..end])?;
         processed += block.interleaved_symbols.len();
         black_box(block.left_pcm);
@@ -41,7 +41,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let real_time_factor = throughput / rate as f64;
     println!(
         "{{\"profile\":\"{}\",\"sample_rate_hz\":{},\"source_frames\":{},\"chunk_frames\":{},\"elapsed_seconds\":{:.6},\"source_frames_per_second\":{:.2},\"real_time_factor\":{:.6},\"stereo_symbols_processed\":{}}}",
-        args[1], rate, frames, chunk_frames, elapsed, throughput, real_time_factor, processed
+        args[1], rate, frames, CHUNK_FRAMES, elapsed, throughput, real_time_factor, processed
     );
     Ok(())
 }
