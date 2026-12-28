@@ -58,3 +58,10 @@ Across this limited matrix:
 ## Residual-band partition
 
 The measurement helper now splits residual energy at the configured source passband cutoff. The lower band starts at 20 Hz and ends at the passband edge; the upper band starts above that edge and ends at Nyquist. This can show whether the current modulator/filter chain is pushing more residual energy above the audio passband, but it is not a pure noise-only measure: harmonic and intermodulation products remain included. The split is diagnostic and is not weighted or standardized.
+
+
+The follow-up residual-band partition, validated in CI run #127, measured:
+- In-band residual (20 Hz to source passband cutoff): approximately -59.84 dB to -66.18 dB relative to the fundamental.
+- Above-cutoff residual (source passband cutoff to Nyquist): approximately -65.80 dB to -78.63 dB relative to the fundamental.
+
+These ranges combine both profiles, all six test frequencies, and both channels. The above-cutoff band includes the reconstruction transition region and is therefore affected by the reconstruction FIR; it must not be interpreted as a standalone modulator noise-shaping result. The in-band residual remains the primary concern for further modulator work.
