@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
-from modulator_candidate import BDS4_CANDIDATE, BDS8_CANDIDATE, TernaryModulator
+from modulator_candidate import BDS4_CANDIDATE, BDS8_CANDIDATE, BDS8_EF2_LEAK_099, TernaryModulator
 from spectral_analysis import analyze_spectrum
 
 RECORD = 32768
@@ -128,7 +128,7 @@ def main() -> None:
             "Raw ternary-stream diagnostics only; not reconstructed audio "
             "quality, standardized noise measurements, or production approval."
         ),
-        "profiles": [run_profile(BDS4_CANDIDATE), run_profile(BDS8_CANDIDATE)],
+        "profiles": [run_profile(BDS4_CANDIDATE), run_profile(BDS8_CANDIDATE), run_profile(BDS8_EF2_LEAK_099)],
     }, indent=2, sort_keys=True))
 
 

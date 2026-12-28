@@ -5,7 +5,7 @@ import argparse
 import json
 import math
 
-from modulator_candidate import BDS4_CANDIDATE, BDS8_CANDIDATE, TernaryModulator
+from modulator_candidate import BDS4_CANDIDATE, BDS8_CANDIDATE, BDS8_EF2_LEAK_099, TernaryModulator
 from spectral_analysis import analyze_spectrum
 
 RECORD = 32768
@@ -95,7 +95,7 @@ def main() -> None:
     args = parser.parse_args()
     cases = [
         run_case(config, args.record_symbols, fraction, amplitude)
-        for config in (BDS4_CANDIDATE, BDS8_CANDIDATE)
+        for config in (BDS4_CANDIDATE, BDS8_CANDIDATE, BDS8_EF2_LEAK_099)
         for fraction in TONE_FRACTIONS
         for amplitude in AMPLITUDES
     ]

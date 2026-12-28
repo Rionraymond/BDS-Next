@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import unittest
-from modulator_candidate import BDS4_CANDIDATE, BDS8_CANDIDATE
+from modulator_candidate import BDS4_CANDIDATE, BDS8_CANDIDATE, BDS8_EF2_LEAK_099
 from measure_modulator_stability import (
     AMPLITUDES, IDLE_LEVELS, _minimal_period, run_profile,
 )

@@ -5,7 +5,7 @@ from measure_transient_response import chirp,measure_impulse,measure_chirp
 from measure_long_run_stability import run_profile
 from benchmark_reference import run_benchmark,synthetic_program
 from source_compatibility import dsd_to_pcm_rate,required_profile,validate_pcm_precision,validate_profile_rate
-from modulator_candidate import BDS4_CANDIDATE,BDS8_CANDIDATE
+from modulator_candidate import BDS4_CANDIDATE,BDS8_CANDIDATE,BDS8_EF2_LEAK_099
 from modulator_pipeline_reference import ReferencePipeline,profile_config
 class ValidationCampaignTests(unittest.TestCase):
     def test_transient_impulse_and_chirp(self):
@@ -36,7 +36,7 @@ class ValidationCampaignTests(unittest.TestCase):
         self.assertEqual(tuple(l)+tail.left_pcm,one.left_pcm+one_tail.left_pcm)
         self.assertEqual(tuple(r)+tail.right_pcm,one.right_pcm+one_tail.right_pcm)
     def test_long_record_stability(self):
-        for c in (BDS4_CANDIDATE,BDS8_CANDIDATE):
+        for c in (BDS4_CANDIDATE,BDS8_CANDIDATE,BDS8_EF2_LEAK_099):
             x=run_profile(c,16384); self.assertEqual(x["symbols"],16384)
             self.assertTrue(x["states_finite"]); self.assertTrue(x["within_state_limit"])
             self.assertEqual(x["overload_count"],0); self.assertEqual(x["clipped_input_count"],0)

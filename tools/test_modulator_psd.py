@@ -5,12 +5,12 @@ import math
 import unittest
 
 from measure_modulator_psd import AMPLITUDES, TONE_FRACTIONS, run_case
-from modulator_candidate import BDS4_CANDIDATE, BDS8_CANDIDATE
+from modulator_candidate import BDS4_CANDIDATE, BDS8_CANDIDATE, BDS8_EF2_LEAK_099
 
 
 class ModulatorPsdTests(unittest.TestCase):
     def test_frequency_amplitude_cases_are_finite_for_both_profiles(self):
-        for config in (BDS4_CANDIDATE, BDS8_CANDIDATE):
+        for config in (BDS4_CANDIDATE, BDS8_CANDIDATE, BDS8_EF2_LEAK_099):
             for fraction in (TONE_FRACTIONS[0], TONE_FRACTIONS[-1]):
                 for amplitude in (AMPLITUDES[0], AMPLITUDES[-1]):
                     result = run_case(config, 8192, fraction, amplitude)

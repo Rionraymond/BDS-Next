@@ -4,12 +4,12 @@ from __future__ import annotations
 import unittest
 
 from measure_modulator_intermod import AMPLITUDE_SCALES, run_profile
-from modulator_candidate import BDS4_CANDIDATE, BDS8_CANDIDATE
+from modulator_candidate import BDS4_CANDIDATE, BDS8_CANDIDATE, BDS8_EF2_LEAK_099
 
 
 class ModulatorIntermodTests(unittest.TestCase):
     def test_both_profiles_report_inband_products(self):
-        for config in (BDS4_CANDIDATE, BDS8_CANDIDATE):
+        for config in (BDS4_CANDIDATE, BDS8_CANDIDATE, BDS8_EF2_LEAK_099):
             result = run_profile(config, record_symbols=2048)
             self.assertEqual(result["osr"], config.osr)
             self.assertLess(result["input_tones"][0]["bin"],

@@ -5,7 +5,7 @@ import argparse
 import json
 import math
 
-from modulator_candidate import BDS4_CANDIDATE, BDS8_CANDIDATE, TernaryModulator
+from modulator_candidate import BDS4_CANDIDATE, BDS8_CANDIDATE, BDS8_EF2_LEAK_099, TernaryModulator
 from spectral_analysis import analyze_spectrum
 
 RECORD = 32768
@@ -103,7 +103,7 @@ def main() -> None:
         "amplitude_scales": list(AMPLITUDE_SCALES),
         "profiles": [
             run_profile(config, args.record_symbols, scale)
-            for config in (BDS4_CANDIDATE, BDS8_CANDIDATE)
+            for config in (BDS4_CANDIDATE, BDS8_CANDIDATE, BDS8_EF2_LEAK_099)
             for scale in AMPLITUDE_SCALES
         ],
     }, indent=2, sort_keys=True))

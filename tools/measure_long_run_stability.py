@@ -1,6 +1,6 @@
 """Long-record deterministic modulator state and drift characterization."""
 import json,math
-from modulator_candidate import BDS4_CANDIDATE,BDS8_CANDIDATE,TernaryModulator
+from modulator_candidate import BDS4_CANDIDATE,BDS8_CANDIDATE,BDS8_EF2_LEAK_099,TernaryModulator
 def run_profile(config,symbols=131072):
     if symbols<4096: raise ValueError("long-run record must contain at least 4096 symbols")
     m=TernaryModulator(config); idle=(0. for _ in range(symbols//4)); n=symbols//2
@@ -17,5 +17,5 @@ def run_profile(config,symbols=131072):
         "within_state_limit":max(m.peak1,m.peak2)<=config.state_limit}
 def main():
     print(json.dumps({"status":"experimental_long_run_stability","warning":"Finite stress record, not proof of unconditional stability.",
-        "cases":[run_profile(c) for c in (BDS4_CANDIDATE,BDS8_CANDIDATE)]},indent=2))
+        "cases":[run_profile(c) for c in (BDS4_CANDIDATE,BDS8_CANDIDATE,BDS8_EF2_LEAK_099)]},indent=2))
 if __name__=="__main__": main()
