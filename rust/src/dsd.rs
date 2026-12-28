@@ -479,6 +479,29 @@ fn u64le(bytes: &[u8], offset: usize) -> u64 {
     u64::from_le_bytes(bytes[offset..offset + 8].try_into().unwrap())
 }
 
+/// Streaming DSF container reader connected to the independent stereo
+/// 10/147 converter. Returned PCM is causal and still includes filter latency.
+pub struct DsfToPcm<R: Read> {
+    pub reader: DsfReader<R>,
+    converter: StereoDsdToPcm,
+}
+impl<R: Read> DsfToPcm<R> {
+    pub fn new(input: R) -> Result<Self, DsdError> {
+        let reader = DsfReader::new(input)?;
+        let converter = StereoDsdToPcm::default_for_rate(reader.info.sample_rate_hz)?;
+        Ok(Self { reader, converter })
+    }
+    pub fn process_next_block(&mut self) -> Result<Option<StereoDsdPcmBlock>, DsdError> {
+        match self.reader.read_next_bits_block()? {
+            Some((left, right)) => Ok(Some(self.converter.process_bits(&left, &right)?)),
+            None => Ok(None),
+        }
+    }
+    pub fn flush(&mut self) -> Result<StereoDsdPcmBlock, DsdError> {
+        self.converter.flush()
+    }
+}
+
 pub fn unpack_dsf_byte_lsb_first(byte: u8) -> [i8; 8] {
     let mut output = [0i8; 8];
     for (shift, value) in output.iter_mut().enumerate() {
