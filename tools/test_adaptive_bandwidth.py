@@ -15,6 +15,8 @@ class AdaptiveBandwidthTests(unittest.TestCase):
                 self.assertAlmostEqual(c.stopband_edge_input_nyquist,1.0)
                 self.assertAlmostEqual(c.dc_gain,osr,places=10)
                 self.assertLess(c.symmetry_error,1e-12)
+                self.assertLess(c.passband_ripple_db,0.01)
+                self.assertGreaterEqual(c.stopband_attenuation_db,79.5)
 
     def test_explicit_source_cutoff_is_respected(self):
         c=design_interpolator_for_rate(64,192000,source_cutoff_hz=30000,
