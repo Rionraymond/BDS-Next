@@ -26,6 +26,11 @@ pub enum ModulatorError {
     InvalidStateLimit,
     InvalidInput,
     PackerFinished,
+    UnpackerFinished,
+    InvalidPackedByte,
+    NonNeutralPadding,
+    IncompleteSymbolStream,
+    TooManyPackedBytes,
     CounterOverflow,
 }
 impl std::fmt::Display for ModulatorError {
@@ -36,6 +41,11 @@ impl std::fmt::Display for ModulatorError {
             Self::InvalidStateLimit => write!(f, "state limit must be finite and positive"),
             Self::InvalidInput => write!(f, "input must be finite and within the transient-safe range [-2, 2]"),
             Self::PackerFinished => write!(f, "ternary packer has already been finalized"),
+            Self::UnpackerFinished => write!(f, "ternary unpacker has already been finalized"),
+            Self::InvalidPackedByte => write!(f, "BDS1 payload byte is outside the Radix-3 range 0..=242"),
+            Self::NonNeutralPadding => write!(f, "BDS1 final Radix-3 padding must be neutral"),
+            Self::IncompleteSymbolStream => write!(f, "BDS1 payload ended before the declared symbol count"),
+            Self::TooManyPackedBytes => write!(f, "BDS1 payload exceeds the declared packed-byte count"),
             Self::CounterOverflow => write!(f, "ternary symbol counter overflow"),
         }
     }
@@ -205,6 +215,77 @@ impl TernaryPacker {
     }
 }
 
+/// Incremental BDS1 Radix-3 unpacker. It validates byte range, declared
+/// symbol geometry, and neutral final padding while preserving arbitrary chunk boundaries.
+#[derive(Debug, Clone)]
+pub struct TernaryUnpacker {
+    expected_symbols: u64,
+    expected_bytes: u64,
+    symbols_emitted: u64,
+    bytes_seen: u64,
+    finished: bool,
+}
+impl TernaryUnpacker {
+    pub fn new(expected_symbols: u64) -> Result<Self, ModulatorError> {
+        let expected_bytes = expected_symbols.checked_add(4)
+            .ok_or(ModulatorError::CounterOverflow)? / 5;
+        Ok(Self {
+            expected_symbols, expected_bytes, symbols_emitted: 0,
+            bytes_seen: 0, finished: false,
+        })
+    }
+
+    pub fn symbols_emitted(&self) -> u64 { self.symbols_emitted }
+    pub fn bytes_seen(&self) -> u64 { self.bytes_seen }
+    pub fn expected_symbols(&self) -> u64 { self.expected_symbols }
+
+    pub fn push(&mut self, bytes: &[u8]) -> Result<Vec<i8>, ModulatorError> {
+        if self.finished { return Err(ModulatorError::UnpackerFinished); }
+        if bytes.iter().any(|byte| *byte > 242) {
+            return Err(ModulatorError::InvalidPackedByte);
+        }
+        let next_bytes = self.bytes_seen.checked_add(bytes.len() as u64)
+            .ok_or(ModulatorError::CounterOverflow)?;
+        if next_bytes > self.expected_bytes {
+            return Err(ModulatorError::TooManyPackedBytes);
+        }
+        let mut emitted = self.symbols_emitted;
+        let mut output = Vec::with_capacity(
+            usize::try_from((self.expected_symbols - emitted).min((bytes.len() as u64) * 5))
+                .unwrap_or(0),
+        );
+        for &byte in bytes {
+            let digits = [
+                byte / 81,
+                (byte / 27) % 3,
+                (byte / 9) % 3,
+                (byte / 3) % 3,
+                byte % 3,
+            ];
+            for digit in digits {
+                if emitted < self.expected_symbols {
+                    output.push(digit as i8 - 1);
+                    emitted += 1;
+                } else if digit != 1 {
+                    return Err(ModulatorError::NonNeutralPadding);
+                }
+            }
+        }
+        self.symbols_emitted = emitted;
+        self.bytes_seen = next_bytes;
+        Ok(output)
+    }
+
+    pub fn finish(&mut self) -> Result<(), ModulatorError> {
+        if self.finished { return Err(ModulatorError::UnpackerFinished); }
+        if self.bytes_seen != self.expected_bytes || self.symbols_emitted != self.expected_symbols {
+            return Err(ModulatorError::IncompleteSymbolStream);
+        }
+        self.finished = true;
+        Ok(())
+    }
+}
+
 fn pack_five(symbols: &[i8; 5]) -> u8 {
     let weights = [81u16, 27, 9, 3, 1];
     let mut value = 0u16;
@@ -295,6 +376,36 @@ mod tests {
         assert_eq!(packer.pending_symbols(), 2);
         let rest = packer.push(&[1, -1, 0]).unwrap();
         assert_eq!(rest, vec![46]);
+    }
+
+    #[test]
+    fn incremental_unpacker_matches_original_symbols_across_chunks() {
+        let symbols: Vec<i8> = (0..103).map(|i| match i % 3 { 0 => -1, 1 => 0, _ => 1 }).collect();
+        let packed = pack_symbols(&symbols).unwrap();
+        let mut unpacker = TernaryUnpacker::new(symbols.len() as u64).unwrap();
+        let mut decoded = Vec::new();
+        for block in [&packed.bytes[..1], &packed.bytes[1..7], &packed.bytes[7..]] {
+            decoded.extend(unpacker.push(block).unwrap());
+        }
+        unpacker.finish().unwrap();
+        assert_eq!(decoded, symbols);
+        assert_eq!(unpacker.symbols_emitted(), symbols.len() as u64);
+        assert_eq!(unpacker.finish(), Err(ModulatorError::UnpackerFinished));
+    }
+
+    #[test]
+    fn unpacker_rejects_invalid_bytes_padding_and_incomplete_payload() {
+        let mut invalid = TernaryUnpacker::new(5).unwrap();
+        assert_eq!(invalid.push(&[243]), Err(ModulatorError::InvalidPackedByte));
+        assert_eq!(invalid.bytes_seen(), 0);
+
+        let mut bad_padding = TernaryUnpacker::new(4).unwrap();
+        assert_eq!(bad_padding.push(&[120]), Err(ModulatorError::NonNeutralPadding));
+        assert_eq!(bad_padding.symbols_emitted(), 0);
+
+        let mut incomplete = TernaryUnpacker::new(6).unwrap();
+        incomplete.push(&[121]).unwrap();
+        assert_eq!(incomplete.finish(), Err(ModulatorError::IncompleteSymbolStream));
     }
 
     #[test]
