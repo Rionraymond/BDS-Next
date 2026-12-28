@@ -5,11 +5,13 @@ mod crc32;
 mod header;
 mod index;
 mod metadata;
+mod writer;
 
 pub use chunk::Chunk;
 pub use header::{Header, Profile, SourceKind};
 pub use index::{IndexEntry, SeekIndex};
 pub use metadata::MetadataRecord;
+pub use writer::{BdsnWriter, MetadataInput, WriterConfig};
 
 use std::convert::TryFrom;
 
@@ -20,6 +22,7 @@ pub enum Error {
     Unsupported(&'static str),
     Overflow(&'static str),
     Checksum(&'static str),
+    Io(&'static str),
 }
 
 impl std::fmt::Display for Error {
@@ -30,6 +33,7 @@ impl std::fmt::Display for Error {
             Error::Unsupported(s) => write!(f, "unsupported {s}"),
             Error::Overflow(s) => write!(f, "integer overflow: {s}"),
             Error::Checksum(s) => write!(f, "checksum mismatch: {s}"),
+            Error::Io(s) => write!(f, "I/O error: {s}"),
         }
     }
 }
@@ -44,8 +48,6 @@ pub struct Container<'a> {
     pub seek_index: Option<SeekIndex>,
 }
 
-/// Parse and structurally validate a complete, finalized BDSN v1.0 file.
-/// Audio payloads are borrowed from the input slice rather than copied.
 pub fn parse_container(data: &[u8]) -> Result<Container<'_>, Error> {
     let header = Header::parse(data)?;
     let metadata_start = header.header_size as usize;
@@ -64,37 +66,26 @@ pub fn parse_container(data: &[u8]) -> Result<Container<'_>, Error> {
     let mut chunks = Vec::with_capacity(capacity);
     let mut cursor = data_start;
     let mut expected_frame = 0u64;
-
     for sequence in 0..header.chunk_count {
         let chunk = Chunk::parse(data, cursor, sequence, expected_frame, header.channel_count, header.osr())?;
-        expected_frame = expected_frame
-            .checked_add(chunk.frame_count as u64)
+        expected_frame = expected_frame.checked_add(chunk.frame_count as u64)
             .ok_or(Error::Overflow("total frame count"))?;
         cursor = cursor.checked_add(chunk.total_size).ok_or(Error::Overflow("chunk end offset"))?;
         chunks.push(chunk);
     }
-    if expected_frame != header.total_frames {
-        return Err(Error::Invalid("sum of chunk frames does not match total_frames"));
-    }
-
+    if expected_frame != header.total_frames { return Err(Error::Invalid("sum of chunk frames does not match total_frames")); }
     let seek_index = if header.index_offset != 0 {
-        if cursor as u64 != header.index_offset {
-            return Err(Error::Invalid("index_offset does not follow the final chunk"));
-        }
+        if cursor as u64 != header.index_offset { return Err(Error::Invalid("index_offset does not follow the final chunk")); }
         index::parse_index(data, cursor, &chunks).ok()
-    } else {
-        None
-    };
+    } else { None };
     if header.index_offset == 0 && cursor != data.len() {
         return Err(Error::Invalid("unexpected bytes after final audio chunk"));
     }
     Ok(Container { header, metadata, chunks, seek_index })
 }
 
-/// CRC-32/ISO-HDLC (IEEE CRC-32).
 pub fn crc32(bytes: &[u8]) -> u32 { crc32::checksum(bytes) }
 
-/// Pack five ternary symbols (-1, 0, +1) into one BDSN payload byte.
 pub fn pack_five_symbols(symbols: &[i8]) -> Option<u8> {
     if symbols.len() != 5 { return None; }
     let mut value = 0u16;
