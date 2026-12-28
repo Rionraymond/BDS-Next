@@ -18,12 +18,15 @@ function setStatus(message, details = "") {
   statusText.textContent = message;
   detailsText.textContent = details;
 }
+function isDsfFile(file) {
+  return Boolean(file?.name?.toLowerCase().endsWith(".dsf"));
+}
 function setRunning(value) {
   running = value;
   encodeButton.disabled = value || !selectedFile;
   cancelButton.disabled = !value;
   fileInput.disabled = value;
-  profileInput.disabled = value;
+  profileInput.disabled = value || isDsfFile(selectedFile);
 }
 function clearDownload() {
   if (outputUrl) URL.revokeObjectURL(outputUrl);
@@ -37,10 +40,14 @@ fileInput.addEventListener("change", () => {
   clearDownload();
   progressBar.style.width = "0%";
   encodeButton.disabled = !selectedFile || running;
+  profileInput.disabled = running || isDsfFile(selectedFile);
   if (selectedFile) {
-    setStatus("Ready to inspect WAV header.", selectedFile.name);
+    setStatus(
+      isDsfFile(selectedFile) ? "Ready to inspect DSF header." : "Ready to inspect WAV header.",
+      isDsfFile(selectedFile) ? `${selectedFile.name} · BDS8 OSR64` : selectedFile.name,
+    );
   } else {
-    setStatus("Select a WAV file to begin.");
+    setStatus("Select a WAV or stereo DSF file to begin.");
   }
 });
 
@@ -52,7 +59,7 @@ encodeButton.addEventListener("click", async () => {
   let outputHandle = null;
   if (typeof window.showSaveFilePicker === "function") {
     try {
-      const base = selectedFile.name.replace(/\.wav$/i, "") || "audio";
+      const base = selectedFile.name.replace(/\.(wav|dsf)$/i, "") || "audio";
       outputHandle = await window.showSaveFilePicker({
         suggestedName: `${base}.bds`,
         types: [{
@@ -88,7 +95,7 @@ encodeButton.addEventListener("click", async () => {
         );
       } else {
         outputUrl = URL.createObjectURL(message.blob);
-        const base = selectedFile.name.replace(/\.wav$/i, "");
+        const base = selectedFile.name.replace(/\.(wav|dsf)$/i, "");
         downloadLink.href = outputUrl;
         downloadLink.download = `${base}.bds`;
         downloadLink.textContent = `Download ${base}.bds (${message.sizeLabel})`;

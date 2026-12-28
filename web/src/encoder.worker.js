@@ -1,5 +1,6 @@
-import init, { WasmBdsStreamEncoder } from "../pkg/bds_core.js";
+import init, { WasmBdsStreamEncoder, WasmDsdBdsBlockEncoder } from "../pkg/bds_core.js";
 import { parseWavHeader, decodePcmChunk } from "./wav.js";
+import { parseDsfHeader } from "./dsf.js";
 import { finalizeBdsFile } from "./output.js";
 
 let cancelRequested = false;
@@ -9,12 +10,17 @@ async function inspectWav(file) {
   return parseWavHeader(headerBytes, file.size);
 }
 
+async function inspectDsf(file) {
+  const headerBytes = await file.slice(0, 92).arrayBuffer();
+  return parseDsfHeader(headerBytes, file.size);
+}
+
 function formatBytes(bytes) {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
 }
 
-async function encode({ file, requestedProfile, outputHandle }) {
+async function encodeWav({ file, requestedProfile, outputHandle }) {
   cancelRequested = false;
   let encoder = null;
   let writable = null;
@@ -180,6 +186,176 @@ async function encode({ file, requestedProfile, outputHandle }) {
     }
     throw error;
   }
+}
+
+async function encodeDsf({ file, outputHandle }) {
+  cancelRequested = false;
+  let encoder = null;
+  let writable = null;
+  let opfsDirectory = null;
+  let opfsName = null;
+  let opfsHandle = null;
+  try {
+    await init();
+    const dsf = await inspectDsf(file);
+    const pcmRates = new Map([
+      [2_822_400, 192_000],
+      [5_644_800, 384_000],
+      [11_289_600, 768_000],
+      [22_579_200, 1_536_000],
+    ]);
+    const pcmRate = pcmRates.get(dsf.sampleRate);
+    if (!pcmRate) throw new Error("Unsupported DSF DSD rate.");
+    const metadata = {
+      source_name: file.name,
+      encoder: { name: "BDS-Next experimental Rust/WASM", version: "0.1.0" },
+    };
+    encoder = new WasmDsdBdsBlockEncoder(
+      dsf.sampleRate, dsf.sampleCountBig, 24, JSON.stringify(metadata),
+    );
+    const prefix = encoder.prefix();
+    const payloadSize = Math.ceil(dsf.nominalPcmFrames * 2 * 64 / 5);
+    const estimatedSize = prefix.byteLength + payloadSize;
+    const memoryLimit = 256 * 1024 * 1024;
+    const chunks = [];
+    if (outputHandle) {
+      writable = await outputHandle.createWritable();
+      await writable.write(prefix);
+    } else if (navigator.storage && typeof navigator.storage.getDirectory === "function") {
+      try {
+        opfsDirectory = await navigator.storage.getDirectory();
+        opfsName = `bds-next-${crypto.randomUUID()}.tmp`;
+        opfsHandle = await opfsDirectory.getFileHandle(opfsName, { create: true });
+        writable = await opfsHandle.createWritable();
+        await writable.write(prefix);
+      } catch (_) {
+        if (writable) {
+          try { await writable.abort(); } catch (_) { /* fall back to memory */ }
+        }
+        if (opfsDirectory && opfsName) {
+          try { await opfsDirectory.removeEntry(opfsName); } catch (_) { /* no partial file remains */ }
+        }
+        writable = null;
+        opfsDirectory = null;
+        opfsName = null;
+        opfsHandle = null;
+      }
+    }
+    if (!writable) {
+      if (estimatedSize > memoryLimit) {
+        throw new Error(
+          `Estimated BDS output is ${formatBytes(estimatedSize)}. This browser has no file-save or OPFS spool API; memory fallback is limited to 256 MiB.`,
+        );
+      }
+      chunks.push(prefix);
+    }
+
+    for (let blockIndex = 0; blockIndex < dsf.blockCount; blockIndex++) {
+      if (cancelRequested) {
+        encoder.abort();
+        if (writable) await writable.abort();
+        if (opfsDirectory && opfsName) {
+          try { await opfsDirectory.removeEntry(opfsName); } catch (_) { /* best-effort temp cleanup */ }
+        }
+        self.postMessage({ type: "cancelled" });
+        return;
+      }
+      const start = dsf.dataOffset + blockIndex * dsf.blockSize * 2;
+      const end = start + dsf.blockSize * 2;
+      const block = new Uint8Array(await file.slice(start, end).arrayBuffer());
+      if (block.byteLength !== dsf.blockSize * 2) {
+        throw new Error("DSF channel block is truncated.");
+      }
+      const left = block.subarray(0, dsf.blockSize);
+      const right = block.subarray(dsf.blockSize);
+      const validBits = Math.min(
+        dsf.sampleCount - blockIndex * dsf.blockSize * 8,
+        dsf.blockSize * 8,
+      );
+      const payloadChunk = encoder.process_dsf_block(left, right, validBits);
+      if (writable) {
+        if (payloadChunk.byteLength) await writable.write(payloadChunk);
+      } else if (payloadChunk.byteLength) {
+        chunks.push(payloadChunk);
+      }
+      const percent = ((blockIndex + 1) / dsf.blockCount) * 100;
+      self.postMessage({
+        type: "progress", percent,
+        detail: `DSF ${dsf.sampleRate.toLocaleString()} Hz → PCM ${pcmRate.toLocaleString()} Hz · BDS8 · block ${blockIndex + 1}/${dsf.blockCount}`,
+      });
+    }
+
+    if (cancelRequested) {
+      encoder.abort();
+      if (writable) await writable.abort();
+      if (opfsDirectory && opfsName) {
+        try { await opfsDirectory.removeEntry(opfsName); } catch (_) { /* best-effort temp cleanup */ }
+      }
+      self.postMessage({ type: "cancelled" });
+      return;
+    }
+
+    const dsdTail = encoder.flush_dsd();
+    if (writable) {
+      if (dsdTail.byteLength) await writable.write(dsdTail);
+    } else if (dsdTail.byteLength) {
+      chunks.push(dsdTail);
+    }
+    const dspTail = encoder.flush_dsp();
+    if (writable) {
+      if (dspTail.byteLength) await writable.write(dspTail);
+    } else if (dspTail.byteLength) {
+      chunks.push(dspTail);
+    }
+    const stats = JSON.parse(encoder.stats_json());
+    if (stats.processed_frames !== dsf.nominalPcmFrames) {
+      throw new Error("DSF conversion did not produce the declared PCM frame count.");
+    }
+    const finalParts = encoder.finalize();
+    const finalHeader = finalParts.subarray(0, 44);
+    const finalPayloadTail = finalParts.subarray(44);
+    const detail = `DSF ${dsf.sampleRate.toLocaleString()} Hz → PCM ${pcmRate.toLocaleString()} Hz · 24-bit · BDS8 OSR64 · ${dsf.nominalPcmFrames.toLocaleString()} frames · BDS1 v1`;
+    if (writable) {
+      await finalizeBdsFile(writable, finalParts);
+      writable = null;
+      if (outputHandle) {
+        self.postMessage({
+          type: "done", savedDirectly: true, fileName: outputHandle.name,
+          sizeLabel: formatBytes(estimatedSize), stats, detail: `${detail} · streamed to selected file`,
+        });
+      } else {
+        const blob = await opfsHandle.getFile();
+        try { await opfsDirectory.removeEntry(opfsName); } catch (_) { /* File snapshot remains available */ }
+        opfsDirectory = null;
+        opfsName = null;
+        opfsHandle = null;
+        self.postMessage({
+          type: "done", blob, sizeLabel: formatBytes(blob.size), stats,
+          detail: `${detail} · streamed through temporary OPFS storage`,
+        });
+      }
+    } else {
+      chunks[0].set(finalHeader, 0);
+      if (finalPayloadTail.byteLength) chunks.push(finalPayloadTail);
+      const blob = new Blob(chunks, { type: "application/octet-stream" });
+      self.postMessage({ type: "done", blob, sizeLabel: formatBytes(blob.size), stats, detail });
+    }
+  } catch (error) {
+    encoder?.abort();
+    if (writable) {
+      try { await writable.abort(); } catch (_) { /* preserve original error */ }
+    }
+    if (opfsDirectory && opfsName) {
+      try { await opfsDirectory.removeEntry(opfsName); } catch (_) { /* best-effort temp cleanup */ }
+    }
+    throw error;
+  }
+}
+
+async function encode(message) {
+  const fileName = message.file?.name?.toLowerCase() ?? "";
+  if (fileName.endsWith(".dsf")) return encodeDsf(message);
+  return encodeWav(message);
 }
 
 self.addEventListener("message", (event) => {

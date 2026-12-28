@@ -11,13 +11,13 @@
       <header>
         <p class="eyebrow">BDS-NEXT · EXPERIMENTAL</p>
         <h1>BDS-Next Studio</h1>
-        <p class="intro">Encode stereo PCM WAV to the established BDS1 v1 .bds container.</p>
+        <p class="intro">Encode stereo PCM WAV or DSF audio to the established BDS1 v1 .bds container.</p>
       </header>
 
       <section class="panel">
-        <label for="file">Input WAV</label>
-        <input id="file" type="file" accept=".wav,audio/wav" />
-        <p class="hint">Supported: stereo PCM WAV, 16-bit or 24-bit. DSD/DSF and FLAC are not supported in this build. Chrome/Edge can save directly to a chosen file; other modern browsers can use temporary OPFS storage. A 256 MiB memory fallback is used only when neither file API is available.</p>
+        <label for="file">Input audio</label>
+        <input id="file" type="file" accept=".wav,audio/wav,.dsf,audio/x-dsf" />
+        <p class="hint">Supported: stereo PCM WAV (16-bit or 24-bit) and stereo DSF (DSD64/128/256/512). DSF is converted to PCM with the rational 10/147 path, then encoded as BDS8. FLAC is not supported. Chrome/Edge can save directly to a chosen file; other modern browsers can use temporary OPFS storage. A 256 MiB memory fallback is used only when neither file API is available.</p>
 
         <label for="profile">Encoder profile</label>
         <select id="profile">
@@ -33,7 +33,7 @@
 
         <div class="progress-wrap" aria-live="polite">
           <div class="progress-track"><div id="progress-bar"></div></div>
-          <p id="status">Select a WAV file to begin.</p>
+          <p id="status">Select a WAV or stereo DSF file to begin.</p>
           <p id="details" class="hint"></p>
         </div>
         <a id="download" hidden>Download encoded .bds</a>
