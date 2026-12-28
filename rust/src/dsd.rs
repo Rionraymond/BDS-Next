@@ -263,16 +263,19 @@ impl DsdToPcm {
                 // adjacent input sample. A triple-mirrored ring lets the dot
                 // product read contiguous history without a modulo per tap.
                 let age = (last_input - min_n) as usize;
-                let mut history_index = self.write_index + 2 * self.history_len - age;
-                let mut tap_index = (t - min_n * DSD_RATIO_UP) as usize;
-                let count = max_n - min_n;
-                for offset in 0..=count {
-                    acc += self.filter.taps[tap_index] * self.history[history_index] as f64;
-                    if offset < count {
-                        tap_index -= DSD_RATIO_UP as usize;
-                        history_index += 1;
-                    }
-                }
+                let history_index = self.write_index + 2 * self.history_len - age;
+                let tap_index = (t - min_n * DSD_RATIO_UP) as usize;
+                let term_count = usize::try_from(max_n - min_n + 1)
+                    .map_err(|_| DsdError::CounterOverflow)?;
+                acc = crate::simd::dot_product_strided_ordered(
+                    &self.filter.taps,
+                    tap_index,
+                    DSD_RATIO_UP as usize,
+                    &self.history,
+                    history_index,
+                    1,
+                    term_count,
+                );
             }
             output.push(acc);
             self.next_output_index = self.next_output_index.checked_add(1)
