@@ -55,10 +55,6 @@ pub struct StereoPcmFile {
     pub right: Vec<f64>,
 }
 
-/// Reads a BDS1 payload incrementally, unpacks frame/channel/phase symbols,
-/// reconstructs independent channels, flushes the FIR tail, and trims its
-/// startup delay to return exactly the header's declared PCM frame count.
-
 /// Incremental decoder core for environments (such as WebAssembly workers) that
 /// supply BDS1 header, metadata, and payload blocks separately.
 pub struct BdsBlockDecoder {
@@ -234,6 +230,9 @@ fn decoder_filter_design(
     }
 }
 
+/// Reads a BDS1 payload incrementally, unpacks frame/channel/phase symbols,
+/// reconstructs independent channels, flushes the FIR tail, and trims its
+/// startup delay to return exactly the header's declared PCM frame count.
 pub struct BdsStreamDecoder<R: Read + Seek> {
     reader: Option<BdsStreamReader<R>>,
     pub header: Header,
