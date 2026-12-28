@@ -142,3 +142,11 @@ After each completed roadmap step, update this file with date, commit, implement
 - Updated README, format specification, architecture, encoder requirements, DSP notes, and Rust crate naming to target BDS1 v1. Removed the BDSN specification and obsolete BDSN-only Rust modules.
 - Compatibility caveat: older BDS readers that hard-code OSR32 may reject BDS8 files even though the file layout remains BDS1 v1. BDS8 requires an updated decoder that accepts OSR64. Legacy BDS4 files retain the original layout.
 - Validation is pending GitHub Actions for this migration. Do not mark this migration complete until formatting, Rust tests, Clippy, and the Python DSP suite pass.
+
+
+### Stereo reference orchestration (2026-12-28)
+- Added `tools/stereo_pipeline_reference.py`: two independent mono FIR + ternary candidate contexts, one per channel.
+- Added deterministic output ordering as frame → left channel phases → right channel phases, matching the BDS1 v1 frame/channel/phase contract. This is a symbol stream only; it does not add container chunks or alter .bds.
+- Added regression coverage for BDS4/BDS8 symbol counts and ordering, independent channel state, reset determinism, mismatched input lengths, and contiguous-versus-irregular-chunk equivalence.
+- This milestone validates stereo orchestration and ordering only. The modulator coefficients remain experimental; no reconstruction decoder, payload packing, spectral quality, or performance claim is established.
+- Next: implement a matched reconstruction reference, then measure complete interpolation/modulation/reconstruction response and in-band noise before selecting any production topology.
