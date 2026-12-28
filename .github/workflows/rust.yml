@@ -1,5 +1,9 @@
 name: Rust CI # BDS1 v1 .bds compatibility checks
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     paths:
