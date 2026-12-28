@@ -27,7 +27,7 @@ class ValidationCampaignTests(unittest.TestCase):
     def test_coordinated_flush_matches_explicit_zero_extension(self):
         x=chirp(96,48000,.08); y=tuple(.7*v for v in x)
         a=StereoEndToEndReference("BDS8",48000); first=a.process(x,y); tail=a.flush()
-        b=StereoEndToEndReference("BDS8",48000); n=b.encoder.left.interpolator.history_len()
+        b=StereoEndToEndReference("BDS8",48000); n=len(b.encoder.left.interpolator.history)
         extended=b.process(x+(0.,)*n,y+(0.,)*n)
         ext_left_tail=b.left_reconstructor.flush().samples
         ext_right_tail=b.right_reconstructor.flush().samples
