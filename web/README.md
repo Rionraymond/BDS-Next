@@ -16,6 +16,21 @@ Direct BDS playback is available through AudioWorklet for files whose stored PCM
 
 Not supported: DFF/DSDIFF, FLAC, ALAC, mono/multichannel WAV, IEEE-float WAV, WAVE_FORMAT_EXTENSIBLE, RF64, and device-level verification.
 
+## Dedicated BDS Player
+
+Open `player.html` (served as `/player.html` in the Vite app) for a playback-focused interface. It accepts multiple local `.bds` files, maintains a session queue, displays the current BDS profile/sample rate/bit depth and duration, and provides previous/next, pause/resume, and volume controls. The queue and selected files remain local to the browser session.
+
+Playback reuses the streaming decoder path rather than decoding the complete track to a temporary WAV:
+
+1. Read the 44-byte BDS1 header and bounded JSON metadata using `Blob.slice()`.
+2. Validate file geometry and metadata before playback.
+3. Scan the complete contiguous payload incrementally and verify CRC32 before any audio is sent to the output.
+4. Keep one stateful Rust/WASM block decoder in a dedicated Worker; decode payload chunks in order so FIR and radix-3 state continue across chunk boundaries.
+5. Transfer decoded stereo Float32 PCM blocks to the playback queue. The default queue target is six seconds and playback starts after a two-second prebuffer (or earlier only when a shorter file has fully decoded).
+6. AudioWorklet drains the queue on the audio rendering thread. The worker continues decoding only while the queued plus in-flight frames are below the target; memory usage is bounded independently of track duration.
+
+The player reports buffer depth and underrun count. Volume is applied after decoding in the browser output chain; it does not modify the BDS data. The progress display is playback telemetry, not a seek control. Seeking is intentionally not exposed until a validated decoder reset/replay path can preserve stateful FIR boundary behavior and pass parity tests.
+
 ## Build
 
 Install Rust, the wasm32-unknown-unknown target, wasm-pack, and Node.js 20+.
