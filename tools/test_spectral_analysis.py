@@ -2,7 +2,9 @@
 from __future__ import annotations
 import math
 import unittest
-from spectral_analysis import (analyze_spectrum, measure_coherent_tone,\n                               measure_coherent_band_residual)
+from spectral_analysis import (
+    analyze_spectrum, measure_coherent_tone, measure_coherent_band_residual
+)
 
 class SpectralAnalysisTests(unittest.TestCase):
     def test_coherent_tone_amplitude_rms(self):
