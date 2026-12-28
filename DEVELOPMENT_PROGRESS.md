@@ -222,3 +222,11 @@ After each completed roadmap step, update this file with date, commit, implement
 - Added a coherent-tone measurement runner and smoke tests for both BDS4/44.1 kHz and BDS8/48 kHz. The runner reports gain, THD+N, residual RMS, DC offset, peak/RMS, overloads, state peaks, and estimated FIR latency for low-, mid-, and near-passband tones.
 - Added the measurement stage to GitHub Actions. The first CI run for this addition is still pending at the time of this progress-log update; do not mark it validated until the complete run, including the measurement command, succeeds.
 - Updated the roadmap to an approximately 30% milestone-weighted overall estimate. This does not mean 30% production readiness; audio adapters, DSD conversion, Rust/WASM/browser delivery, and release qualification remain unimplemented.
+
+
+### First full-chain coherent-tone baseline validated (2026-12-28)
+- GitHub Actions run #122 (`52284455298`, commit `35071b53d42e19e1b1f23919efeb1d4760b80174`) passed Rust formatting/tests/Clippy, all Python tests, deterministic reference DSP baselines, and the new end-to-end coherent-tone matrix.
+- Measured BDS4 at 44.1 kHz and BDS8 at 48 kHz using 0.25 FS peak tones, 512 warmup frames, and 1,024 analysis frames. Across six frequencies, fundamental gain deviation was approximately -0.00384 to +0.00427 dB; THD+N ranged approximately -59.0 to -65.7 dB; DC offset magnitude stayed below 2.1e-7 FS; no overloads were reported.
+- FIR-only latency reported by the current chain was 106.96875 source samples for BDS4 and 100.15625 for BDS8. This excludes any independently modeled modulator latency.
+- Results are recorded in `docs/END_TO_END_MEASUREMENT.md`. They are prototype diagnostics only. The residual level is not evidence of high-resolution performance; no standardized measurement bandwidth/weighting or independent analyzer cross-check is in place.
+- Next: characterize in-band residual PSD and idle tones across input levels, then test intermodulation, alias rejection, transients, long-duration stability, and latency/tail handling before revising modulator coefficients.
