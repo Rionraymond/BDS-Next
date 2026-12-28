@@ -95,3 +95,13 @@ After each completed roadmap step, update this file with date, commit, implement
 - Verified: Rust formatting, Rust tests, Clippy, deterministic stimulus tests, and the reference baseline matrix all passed.
 - The Python suite now includes 12 tests across stimulus generation and spectral analysis.
 - This validates the measurement helper implementation and its regression tests only. It does not validate any BDS encoder/modulator or establish audio fidelity.
+
+
+### Spectral audit and FIR candidate foundation (2026-12-28)
+- Code review found a THD+N defect in the initial helper: it excluded the selected harmonic bins from residual power, so a caller using a multi-harmonic exclusion setting could suppress the distortion that THD+N is meant to include.
+- Corrected the helper to exclude only the fundamental and optional adjacent guard bins. Harmonics now remain in the residual; DC is explicitly excluded and separately reported. Added a regression test that expects a 2nd harmonic at 5% of the fundamental to produce a 5% residual ratio.
+- Added exploratory Kaiser-windowed sinc FIR candidate generation for OSR32 and OSR64, with explicit provisional passband/stopband edges, attenuation target, DC gain normalization, odd symmetric tap count, and sampled FFT response checks.
+- FIR design is deliberately not frozen: the current 0.90/1.10 input-Nyquist edges are placeholders. Candidate tap counts, delay, and polyphase operation cost must be reviewed against actual audio requirements before production use.
+- Added FIR symmetry, finite coefficient, DC gain, delay, and response regression tests.
+- GitHub Actions run 52275461474 was queued at the time of this update; do not treat the new FIR code as validated until the run completes.
+- Next: inspect CI, measure actual BDS4/BDS8 candidate tap counts and resource costs, then implement a polyphase reference path with impulse/constant/chunk-continuity tests before integrating any encoder.
