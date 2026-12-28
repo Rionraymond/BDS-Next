@@ -72,9 +72,6 @@ pub struct BdsEncoder {
     writer: Option<BdsWriter<Cursor<Vec<u8>>>>,
     declared_frames: u64,
     processed_frames: u64,
-    expected_symbols: u64,
-    symbols_written: u64,
-    skip_symbols_remaining: u64,
     profile: Profile,
 }
 impl BdsEncoder {
@@ -91,13 +88,6 @@ impl BdsEncoder {
         // Validate the selected DSP profile/rate before opening the output writer.
         let dsp = StereoEncoder::new(profile, sample_rate, None, None)?;
         metadata = prepare_metadata(profile, metadata, &dsp)?;
-        let expected_symbols = frame_count.checked_mul(2)
-            .and_then(|value| value.checked_mul(profile.osr() as u64))
-            .ok_or(EncoderError::TooManyFrames)?;
-        let skip_symbols_remaining = (dsp.interpolation_drop_frames() as u64)
-            .checked_mul(2)
-            .and_then(|value| value.checked_mul(profile.osr() as u64))
-            .ok_or(EncoderError::TooManyFrames)?;
         let writer = BdsWriter::new(
             Cursor::new(Vec::new()),
             WriterConfig {
@@ -107,8 +97,7 @@ impl BdsEncoder {
         )?;
         Ok(Self {
             dsp, packer: TernaryPacker::new(), writer: Some(writer),
-            declared_frames: frame_count, processed_frames: 0,
-            expected_symbols, symbols_written: 0, skip_symbols_remaining, profile,
+            declared_frames: frame_count, processed_frames: 0, profile,
         })
     }
 
@@ -126,18 +115,9 @@ impl BdsEncoder {
             .ok_or(EncoderError::TooManyFrames)?;
         if next > self.declared_frames { return Err(EncoderError::TooManyFrames); }
         let symbols = self.dsp.process(left, right)?;
-        let skip = self.skip_symbols_remaining.min(symbols.len() as u64) as usize;
-        self.skip_symbols_remaining -= skip as u64;
-        let selected = &symbols[skip..];
-        let next_symbols_written = self.symbols_written.checked_add(selected.len() as u64)
-            .ok_or(EncoderError::TooManyFrames)?;
-        if next_symbols_written > self.expected_symbols {
-            return Err(EncoderError::FrameCountMismatch);
-        }
-        let bytes = self.packer.push(selected)
+        let bytes = self.packer.push(&symbols)
             .map_err(|e| EncoderError::Dsp(DspError::Modulator(e)))?;
         self.writer.as_mut().ok_or(EncoderError::AlreadyFinalized)?.write_payload(&bytes)?;
-        self.symbols_written = next_symbols_written;
         self.processed_frames = next;
         Ok(())
     }
@@ -148,18 +128,10 @@ impl BdsEncoder {
             return Err(EncoderError::FrameCountMismatch);
         }
         let drain_symbols = self.dsp.flush()?;
-        let skip = usize::try_from(self.skip_symbols_remaining)
-            .map_err(|_| EncoderError::FrameCountMismatch)?;
-        let needed = self.expected_symbols.checked_sub(self.symbols_written)
-            .ok_or(EncoderError::FrameCountMismatch)?;
-        let needed_usize = usize::try_from(needed).map_err(|_| EncoderError::FrameCountMismatch)?;
-        let end = skip.checked_add(needed_usize).ok_or(EncoderError::FrameCountMismatch)?;
-        if end > drain_symbols.len() { return Err(EncoderError::FrameCountMismatch); }
-        let drain_bytes = self.packer.push(&drain_symbols[skip..end])
+        let drain_bytes = self.packer.push(&drain_symbols)
             .map_err(|e| EncoderError::Dsp(DspError::Modulator(e)))?;
         let writer = self.writer.as_mut().ok_or(EncoderError::AlreadyFinalized)?;
         writer.write_payload(&drain_bytes)?;
-        self.symbols_written = self.expected_symbols;
         let tail = self.packer.finish()
             .map_err(|e| EncoderError::Dsp(DspError::Modulator(e)))?;
         writer.write_payload(&tail.bytes)?;
@@ -176,9 +148,6 @@ pub struct BdsStreamEncoder {
     writer: crate::BdsStreamWriter,
     declared_frames: u64,
     processed_frames: u64,
-    expected_symbols: u64,
-    symbols_written: u64,
-    skip_symbols_remaining: u64,
     profile: Profile,
     dsp_flushed: bool,
 }
@@ -195,13 +164,6 @@ impl BdsStreamEncoder {
         }
         let dsp = StereoEncoder::new(profile, sample_rate, None, None)?;
         let metadata = prepare_metadata(profile, metadata, &dsp)?;
-        let expected_symbols = frame_count.checked_mul(2)
-            .and_then(|value| value.checked_mul(profile.osr() as u64))
-            .ok_or(EncoderError::TooManyFrames)?;
-        let skip_symbols_remaining = (dsp.interpolation_drop_frames() as u64)
-            .checked_mul(2)
-            .and_then(|value| value.checked_mul(profile.osr() as u64))
-            .ok_or(EncoderError::TooManyFrames)?;
         let writer = crate::BdsStreamWriter::new(
             WriterConfig { sample_rate, bit_depth, channels: 2, profile, frame_count },
             &metadata,
@@ -209,7 +171,6 @@ impl BdsStreamEncoder {
         Ok(Self {
             dsp, packer: TernaryPacker::new(), writer,
             declared_frames: frame_count, processed_frames: 0,
-            expected_symbols, symbols_written: 0, skip_symbols_remaining,
             profile, dsp_flushed: false,
         })
     }
@@ -230,18 +191,9 @@ impl BdsStreamEncoder {
             .ok_or(EncoderError::TooManyFrames)?;
         if next > self.declared_frames { return Err(EncoderError::TooManyFrames); }
         let symbols = self.dsp.process(left, right)?;
-        let skip = self.skip_symbols_remaining.min(symbols.len() as u64) as usize;
-        self.skip_symbols_remaining -= skip as u64;
-        let selected = &symbols[skip..];
-        let next_symbols_written = self.symbols_written.checked_add(selected.len() as u64)
-            .ok_or(EncoderError::TooManyFrames)?;
-        if next_symbols_written > self.expected_symbols {
-            return Err(EncoderError::FrameCountMismatch);
-        }
-        let bytes = self.packer.push(selected)
+        let bytes = self.packer.push(&symbols)
             .map_err(|e| EncoderError::Dsp(DspError::Modulator(e)))?;
         self.writer.write_payload(&bytes)?;
-        self.symbols_written = next_symbols_written;
         self.processed_frames = next;
         Ok(bytes)
     }
@@ -254,18 +206,9 @@ impl BdsStreamEncoder {
         }
         if self.dsp_flushed { return Ok(Vec::new()); }
         let symbols = self.dsp.flush()?;
-        let skip = usize::try_from(self.skip_symbols_remaining)
-            .map_err(|_| EncoderError::FrameCountMismatch)?;
-        let needed = self.expected_symbols.checked_sub(self.symbols_written)
-            .ok_or(EncoderError::FrameCountMismatch)?;
-        let needed_usize = usize::try_from(needed).map_err(|_| EncoderError::FrameCountMismatch)?;
-        let end = skip.checked_add(needed_usize).ok_or(EncoderError::FrameCountMismatch)?;
-        if end > symbols.len() { return Err(EncoderError::FrameCountMismatch); }
-        let bytes = self.packer.push(&symbols[skip..end])
+        let bytes = self.packer.push(&symbols)
             .map_err(|e| EncoderError::Dsp(DspError::Modulator(e)))?;
         self.writer.write_payload(&bytes)?;
-        self.symbols_written = self.expected_symbols;
-        self.skip_symbols_remaining = 0;
         self.dsp_flushed = true;
         Ok(bytes)
     }
@@ -371,4 +314,30 @@ mod tests {
             Err(EncoderError::Dsp(DspError::InvalidProfileRate))
         ));
     }
+    #[test]
+    fn short_finite_files_keep_exact_bds1_payload_geometry_for_both_profiles() {
+        for (profile, rate) in [(Profile::Bds4, 44_100), (Profile::Bds8, 48_000)] {
+            let frames = 3usize;
+            let left = tone(frames, 0.12, 1);
+            let right = tone(frames, 0.08, 1);
+            let metadata = serde_json::json!({"source":{"kind":"pcm","sample_rate":rate}});
+            let mut buffered = BdsEncoder::new(profile, rate, 24, frames as u64, metadata.clone()).unwrap();
+            buffered.process(&left, &right).unwrap();
+            let expected = buffered.finalize().unwrap();
+            let parsed = parse_bds(&expected).unwrap();
+            assert_eq!(parsed.header.frame_count, frames as u64);
+            assert_eq!(parsed.header.payload_size, ((frames as u64 * 2 * profile.osr() as u64) + 4) / 5);
+
+            let mut stream = BdsStreamEncoder::new(profile, rate, 24, frames as u64, metadata).unwrap();
+            let mut assembled = stream.prefix();
+            assembled.extend(stream.process(&left, &right).unwrap());
+            let drain = stream.flush_dsp().unwrap();
+            assembled.extend(drain);
+            let final_parts = stream.finalize().unwrap();
+            assembled[..44].copy_from_slice(&final_parts[..44]);
+            assembled.extend_from_slice(&final_parts[44..]);
+            assert_eq!(assembled, expected);
+        }
+    }
+
 }
