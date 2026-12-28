@@ -418,6 +418,26 @@ impl StereoEncoder {
     pub fn right_stats(&self) -> &ModulatorStats { self.right_encoder.stats() }
     pub fn input_frames_processed(&self) -> u64 { self.input_frames_processed }
 
+    /// Causal interpolation FIR group delay, expressed in source PCM frames.
+    pub fn interpolation_delay_input_samples(&self) -> f64 {
+        self.left_encoder.design.group_delay_output_samples / self.osr as f64
+    }
+
+    /// Whole source frames advanced out of the causal interpolator by the file writer.
+    pub fn interpolation_drop_frames(&self) -> usize {
+        self.interpolation_delay_input_samples().round() as usize
+    }
+
+    /// Residual fractional interpolation delay after whole-frame advance.
+    pub fn interpolation_residual_delay_samples(&self) -> f64 {
+        self.interpolation_delay_input_samples() - self.interpolation_drop_frames() as f64
+    }
+
+    /// Number of zero-input source frames required to drain the interpolator state.
+    pub fn interpolation_drain_frames(&self) -> usize {
+        self.left_encoder.history_len()
+    }
+
     /// Process bounded stereo PCM and return BDS1 frame/channel/phase symbol order.
     pub fn process(&mut self, left: &[f64], right: &[f64]) -> Result<Vec<i8>, DspError> {
         if self.flushed { return Err(DspError::ProcessAfterFlush); }
@@ -799,6 +819,19 @@ mod tests {
         let chunked_tail = chunked.flush().unwrap();
         assert_eq!(chunked_tail.left_pcm, whole_tail.left_pcm);
         assert_eq!(chunked_tail.right_pcm, whole_tail.right_pcm);
+    }
+
+    #[test]
+    fn interpolation_delay_advance_is_integer_and_fully_drainable() {
+        for (profile, rate) in [(Profile::Bds4, 44_100), (Profile::Bds8, 48_000)] {
+            let encoder = StereoEncoder::new(profile, rate, None, None).unwrap();
+            let delay = encoder.interpolation_delay_input_samples();
+            let advance = encoder.interpolation_drop_frames();
+            assert!(delay.is_finite() && delay > 0.0);
+            assert!(advance > 0);
+            assert!(advance <= encoder.interpolation_drain_frames());
+            assert!(encoder.interpolation_residual_delay_samples().abs() <= 0.5);
+        }
     }
 
     #[test]
