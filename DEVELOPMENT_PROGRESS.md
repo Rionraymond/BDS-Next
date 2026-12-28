@@ -63,15 +63,26 @@ Persistent implementation handoff log. Update after every completed roadmap step
 - Finalization patches the fixed header and checksums.
 - Round-trip tests for indexed and non-indexed output.
 
-## Roadmap state
+## Roadmap state and estimated completion
 
-1. [x] Existing BDS1 v1 `.bds` parser/writer/reader replacement implemented; migration CI pending.
-2. [ ] BDS1 v1 compatibility fixtures and OSR64 reader/writer validation.
-3. [~] Metadata registry, JSON, artwork, BDLR, and adversarial validation implemented; latest CI passed (9 metadata unit tests, 10 integration tests). Cross-field validation and further parser/index corruption tests remain.
-4. [~] DSP architecture and initial executable f64 baseline added; production interpolation/modulator design, spectral analysis, and coefficients remain unvalidated.
-5. [ ] WAV/FLAC/ALAC/DSF adapters and DSD-to-PCM conversion.
-6. [ ] Rust/WASM integration and browser application.
-7. [ ] Performance, memory, compatibility, and release validation.
+**Overall project estimate: approximately 30%.** This is a milestone-weighted engineering estimate, not a code-line or test-count percentage. It intentionally gives little completion credit to experimental DSP until end-to-end quality is measured and production Rust/WASM implementation exists.
+
+1. [~] BDS1 v1 `.bds` parser/writer/reader implemented and CI-validated. Remaining: external legacy fixtures, broad compatibility tests, and adversarial cases.
+2. [~] Metadata registry/JSON/artwork/BDLR support exists with unit/integration coverage. Remaining: full cross-field validation, interoperability, and parser/index corruption hardening.
+3. [~] Experimental DSP reference now includes source-aware interpolation, BDS4/BDS8 candidate modulation, stereo orchestration, reconstruction, and coherent-tone measurement harness. Remaining: verified end-to-end response, noise/alias/transient characterization, stable modulator design, latency/tail handling, and production implementation.
+4. [ ] WAV/FLAC/ALAC/DSF adapters and DSD-to-PCM conversion.
+5. [ ] Rust/WASM integration and browser application.
+6. [ ] Performance, memory, compatibility, independent audio-analysis validation, and release qualification.
+
+Approximate phase weighting behind the 30% estimate:
+- Container and legacy compatibility: 80% of this phase.
+- Metadata and validation: 55%.
+- DSP research/reference: 30%.
+- Audio adapters and DSD conversion: 0%.
+- Rust/WASM and browser app: 0%.
+- Performance and release qualification: 5%.
+
+The project is not 30% production-ready: much of the completed work is specification, container infrastructure, and experimental reference research. The core codec's fidelity and deployable browser implementation remain major unfinished milestones.
 
 ## Update protocol
 
@@ -205,3 +216,9 @@ After each completed roadmap step, update this file with date, commit, implement
 - Documented methodology and interpretation limits in `docs/END_TO_END_MEASUREMENT.md`.
 - Added the coherent-tone measurement matrix to GitHub Actions after the deterministic DSP baseline.
 - Important: these measurements are characterization only. FIR latency is not compensated, startup settling is not proven by the default discard, and no independent analyzer or standardized THD+N bandwidth/weighting is used. Results must not be presented as production codec quality.
+
+
+### End-to-end measurement harness added (2026-12-28)
+- Added a coherent-tone measurement runner and smoke tests for both BDS4/44.1 kHz and BDS8/48 kHz. The runner reports gain, THD+N, residual RMS, DC offset, peak/RMS, overloads, state peaks, and estimated FIR latency for low-, mid-, and near-passband tones.
+- Added the measurement stage to GitHub Actions. The first CI run for this addition is still pending at the time of this progress-log update; do not mark it validated until the complete run, including the measurement command, succeeds.
+- Updated the roadmap to an approximately 30% milestone-weighted overall estimate. This does not mean 30% production readiness; audio adapters, DSD conversion, Rust/WASM/browser delivery, and release qualification remain unimplemented.
