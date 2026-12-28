@@ -25,7 +25,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let start = Instant::now();
     let mut processed = 0usize;
-    const chunk_frames = 2048usize;
+    const chunk_frames: usize = 2048;
     for first in (0..frames).step_by(chunk_frames) {
         let end = (first + chunk_frames).min(frames);
         let block = dsp.process(&left[first..end], &right[first..end])?;

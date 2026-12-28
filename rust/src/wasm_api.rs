@@ -92,3 +92,90 @@ impl WasmBdsEncoder {
         self.inner = None;
     }
 }
+
+/// WebAssembly encoder that emits bounded payload chunks for browser-side file spooling.
+/// It preserves the exact BDS1 v1 container and only changes where output bytes are stored.
+#[wasm_bindgen]
+pub struct WasmBdsStreamEncoder {
+    inner: Option<crate::encoder::BdsStreamEncoder>,
+}
+
+#[wasm_bindgen]
+impl WasmBdsStreamEncoder {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        profile: &str,
+        sample_rate: u32,
+        bit_depth: u8,
+        frame_count: u64,
+        metadata_json: &str,
+    ) -> Result<WasmBdsStreamEncoder, JsValue> {
+        let selected = match profile {
+            "BDS4" => Profile::Bds4,
+            "BDS8" => Profile::Bds8,
+            _ => return Err(JsValue::from_str("profile must be BDS4 or BDS8")),
+        };
+        let metadata: Value = serde_json::from_str(metadata_json)
+            .map_err(|e| JsValue::from_str(&format!("invalid metadata JSON: {e}")))?;
+        let encoder = crate::encoder::BdsStreamEncoder::new(
+            selected, sample_rate, bit_depth, frame_count, metadata,
+        ).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        Ok(Self { inner: Some(encoder) })
+    }
+
+    /// Initial placeholder header and metadata. Write this before payload chunks.
+    pub fn prefix(&self) -> Result<Vec<u8>, JsValue> {
+        self.inner.as_ref().map(crate::encoder::BdsStreamEncoder::prefix)
+            .ok_or_else(|| JsValue::from_str("encoder is finalized or aborted"))
+    }
+
+    /// Process one bounded stereo block and return only newly completed payload bytes.
+    pub fn process(&mut self, left: &[f32], right: &[f32]) -> Result<Vec<u8>, JsValue> {
+        let encoder = self.inner.as_mut()
+            .ok_or_else(|| JsValue::from_str("encoder is finalized or aborted"))?;
+        let left64: Vec<f64> = left.iter().map(|v| *v as f64).collect();
+        let right64: Vec<f64> = right.iter().map(|v| *v as f64).collect();
+        encoder.process(&left64, &right64)
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    pub fn stats_json(&self) -> Result<String, JsValue> {
+        let encoder = self.inner.as_ref()
+            .ok_or_else(|| JsValue::from_str("encoder is finalized or aborted"))?;
+        let left = encoder.left_stats();
+        let right = encoder.right_stats();
+        let value = serde_json::json!({
+            "processed_frames": encoder.processed_frames(),
+            "declared_frames": encoder.declared_frames(),
+            "left": {
+                "symbols_processed": left.symbols_processed,
+                "near_full_scale_count": left.clipped_input_count,
+                "overload_count": left.overload_count,
+                "peak_state_1": left.peak_state_1,
+                "peak_state_2": left.peak_state_2,
+                "symbol_mean": left.symbol_mean()
+            },
+            "right": {
+                "symbols_processed": right.symbols_processed,
+                "near_full_scale_count": right.clipped_input_count,
+                "overload_count": right.overload_count,
+                "peak_state_1": right.peak_state_1,
+                "peak_state_2": right.peak_state_2,
+                "symbol_mean": right.symbol_mean()
+            }
+        });
+        serde_json::to_string(&value).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// Final 44-byte header followed by any final partial payload byte.
+    /// Append the tail, then seek to byte zero and overwrite the placeholder header.
+    pub fn finalize(&mut self) -> Result<Vec<u8>, JsValue> {
+        let encoder = self.inner.take()
+            .ok_or_else(|| JsValue::from_str("encoder is already finalized or aborted"))?;
+        encoder.finalize().map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    pub fn abort(&mut self) {
+        self.inner = None;
+    }
+}

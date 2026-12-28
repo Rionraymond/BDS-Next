@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { initSync, WasmBdsEncoder } from "../pkg/bds_core.js";
+import { initSync, WasmBdsEncoder, WasmBdsStreamEncoder } from "../pkg/bds_core.js";
 
 const wasm = readFileSync(new URL("../pkg/bds_core_bg.wasm", import.meta.url));
 initSync({ module: wasm });
@@ -51,5 +51,30 @@ if (crc !== storedCrc) throw new Error("payload CRC32 mismatch");
 const metadata = JSON.parse(new TextDecoder().decode(bytes.subarray(44, payloadOffset)));
 if (metadata.codec !== "BDS" || metadata.profile !== "BDS4" || metadata.osr !== 32) {
   throw new Error("metadata identity mismatch");
+}
+// The streaming API must produce byte-identical BDS1 output while retaining
+// only a bounded payload block in WASM memory at a time.
+const streamEncoder = new WasmBdsStreamEncoder(
+  "BDS4", 44_100, 16, BigInt(frames),
+  JSON.stringify({ source: { kind: "wasm-smoke-test" } }),
+);
+const prefix = streamEncoder.prefix();
+const streamed = [prefix];
+streamed.push(streamEncoder.process(left.subarray(0, 1), right.subarray(0, 1)));
+streamed.push(streamEncoder.process(left.subarray(1, 127), right.subarray(1, 127)));
+streamed.push(streamEncoder.process(left.subarray(127), right.subarray(127)));
+const finalParts = streamEncoder.finalize();
+prefix.set(finalParts.subarray(0, 44), 0);
+streamed.push(finalParts.subarray(44));
+const streamedLength = streamed.reduce((sum, part) => sum + part.byteLength, 0);
+const streamedBytes = new Uint8Array(streamedLength);
+let streamedOffset = 0;
+for (const part of streamed) {
+  streamedBytes.set(part, streamedOffset);
+  streamedOffset += part.byteLength;
+}
+if (streamedBytes.byteLength !== bytes.byteLength
+    || streamedBytes.some((value, index) => value !== bytes[index])) {
+  throw new Error("streaming WASM output differs from buffered BDS1 output");
 }
 console.log(`WASM BDS1 smoke test passed: ${bytes.byteLength} bytes, CRC32 valid.`);
