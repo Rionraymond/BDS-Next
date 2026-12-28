@@ -143,3 +143,107 @@ fn validate_bdlr(value: &[u8]) -> Result<(), Error> {
 
 fn u16le(b: &[u8], o: usize) -> u16 { u16::from_le_bytes([b[o], b[o + 1]]) }
 fn u32le(b: &[u8], o: usize) -> u32 { u32::from_le_bytes(b[o..o + 4].try_into().unwrap()) }
+
+#[cfg(test)]
+mod tests {
+    use super::parse_records;
+
+    fn record(id: u16, kind: u8, value: &[u8], out: &mut Vec<u8>) {
+        let padded = (value.len() + 7) & !7;
+        let start = out.len();
+        out.resize(start + 16 + padded, 0);
+        out[start..start + 2].copy_from_slice(&id.to_le_bytes());
+        out[start + 4] = kind;
+        out[start + 8..start + 16].copy_from_slice(&(value.len() as u64).to_le_bytes());
+        out[start + 16..start + 16 + value.len()].copy_from_slice(value);
+    }
+
+    fn required(out: &mut Vec<u8>) {
+        record(15, 1, b"WAV", out);
+        record(13, 5, br#"{"name":"test","version":1}"#, out);
+    }
+
+    #[test]
+    fn validates_json_as_a_real_object() {
+        let mut bytes = Vec::new();
+        required(&mut bytes);
+        record(12, 5, b"{broken}", &mut bytes);
+        assert!(parse_records(&bytes).is_err());
+    }
+
+    #[test]
+    fn rejects_metadata_type_registry_mismatch() {
+        let mut bytes = Vec::new();
+        required(&mut bytes);
+        record(7, 1, b"12", &mut bytes);
+        assert!(parse_records(&bytes).is_err());
+    }
+
+    #[test]
+    fn validates_artwork_structure_and_bounds() {
+        let mut artwork = Vec::new();
+        artwork.extend_from_slice(&1u16.to_le_bytes());
+        artwork.extend_from_slice(&9u16.to_le_bytes());
+        artwork.extend_from_slice(&640u32.to_le_bytes());
+        artwork.extend_from_slice(&480u32.to_le_bytes());
+        artwork.extend_from_slice(&3u32.to_le_bytes());
+        artwork.extend_from_slice(b"image/png");
+        artwork.extend_from_slice(&[1, 2, 3]);
+        let mut bytes = Vec::new();
+        required(&mut bytes);
+        record(17, 4, &artwork, &mut bytes);
+        assert!(parse_records(&bytes).is_ok());
+
+        artwork.pop();
+        let mut invalid = Vec::new();
+        required(&mut invalid);
+        record(17, 4, &artwork, &mut invalid);
+        assert!(parse_records(&invalid).is_err());
+    }
+
+    fn bdlr(cues: &[(u64, &str)]) -> Vec<u8> {
+        let mut value = b"BDLR".to_vec();
+        value.extend_from_slice(&1u16.to_le_bytes());
+        value.extend_from_slice(&0u16.to_le_bytes());
+        value.extend_from_slice(&(cues.len() as u32).to_le_bytes());
+        for (timestamp, text) in cues {
+            value.extend_from_slice(&timestamp.to_le_bytes());
+            value.extend_from_slice(&(text.len() as u32).to_le_bytes());
+            value.extend_from_slice(text.as_bytes());
+            while value.len() % 4 != 0 { value.push(0); }
+        }
+        value
+    }
+
+    #[test]
+    fn validates_bdlr_and_rejects_out_of_order_timestamps() {
+        let valid = bdlr(&[(0, "Intro"), (1250, "Hello")]);
+        let mut bytes = Vec::new();
+        required(&mut bytes);
+        record(19, 4, &valid, &mut bytes);
+        assert!(parse_records(&bytes).is_ok());
+
+        let invalid = bdlr(&[(1250, "Later"), (500, "Earlier")]);
+        let mut bytes = Vec::new();
+        required(&mut bytes);
+        record(19, 4, &invalid, &mut bytes);
+        assert!(parse_records(&bytes).is_err());
+    }
+
+    #[test]
+    fn rejects_nonzero_bdlr_padding_and_trailing_bytes() {
+        let mut value = bdlr(&[(10, "x")]);
+        *value.last_mut().unwrap() = 1;
+        let mut bytes = Vec::new();
+        required(&mut bytes);
+        record(19, 4, &value, &mut bytes);
+        assert!(parse_records(&bytes).is_err());
+
+        let mut value = bdlr(&[]);
+        value.push(0);
+        let mut bytes = Vec::new();
+        required(&mut bytes);
+        record(19, 4, &value, &mut bytes);
+        assert!(parse_records(&bytes).is_err());
+    }
+}
