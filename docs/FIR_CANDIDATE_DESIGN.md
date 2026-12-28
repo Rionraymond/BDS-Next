@@ -6,7 +6,7 @@
 - OSR32 and OSR64 are designed independently.
 - Kaiser-windowed sinc low-pass prototype, odd tap count, symmetric linear phase.
 - Target attenuation defaults to 80 dB.
-- Provisional passband edge is 0.90 of input Nyquist; stopband edge is 1.10 of input Nyquist. These are engineering placeholders, not an approved audio-quality specification.
+- The current user-approved candidate target is passband edge 0.95 of input Nyquist and stopband edge 1.05 of input Nyquist, with at least 20 kHz retained at 44.1 kHz input. This remains a candidate target pending full system validation.
 - Coefficients are scaled to DC gain=OSR for zero-stuffing interpolation.
 - The generator reports passband ripple, stopband attenuation, DC gain, symmetry error, and linear-phase group delay.
 
@@ -15,7 +15,7 @@ The edge frequencies are mapped to the high-rate output normalized frequency by 
 
 ## Not approved for production
 The Kaiser estimate is an initial design approximation. The sampled FFT response is a numerical candidate check, not a formal worst-case proof. Before freezing:
-1. agree the passband/transition/stopband targets from the actual audio requirements;
+1. preserve at least 20 kHz at 44.1 kHz input and agree the remaining passband/transition/stopband targets;
 2. verify dense response including edge extrema and passband ripple;
 3. measure image rejection and alias rejection in a complete polyphase implementation;
 4. compare direct and polyphase outputs against a high-precision reference;
@@ -30,9 +30,9 @@ The deterministic estimator in `tools/fir_cost.py` reports the arithmetic implie
 
 | Profile | Taps | Coefficient storage | FIR history / channel | Stereo MAC/s at 48 kHz | Group delay at 48 kHz |
 |---|---:|---:|---:|---:|---:|
-| BDS4 / OSR32 | 1,607 | 12.55 KiB | 50 input samples | 0.1543 GMAC/s | 0.5228 ms |
-| BDS8 / OSR64 | 3,211 | 25.09 KiB | 50 input samples | 0.3083 GMAC/s | 0.5225 ms |
+| BDS4 / OSR32 | 3,211 | 25.09 KiB | 100 input samples | 0.3083 GMAC/s | 1.0449 ms |
+| BDS8 / OSR64 | 6,421 | 50.16 KiB | 100 input samples | 0.6164 GMAC/s | 1.0449 ms |
 
-BDS8 DSD-derived extreme-rate costs are substantial: at 1.536 MHz PCM, the current candidate implies about **9.864 GMAC/s stereo** and 0.0163 ms linear-phase group delay. At 768 kHz it implies about 4.932 GMAC/s stereo. These are arithmetic estimates, not measured CPU throughput; they exclude modulator, packing, memory traffic, decoder, and browser overhead. They indicate that high-rate real-time encoding cannot be assumed.
+BDS8 DSD-derived extreme-rate costs are substantial: at 1.536 MHz PCM, the current candidate implies about **19.725 GMAC/s stereo** and 0.0163 ms linear-phase group delay. At 768 kHz it implies about 9.863 GMAC/s stereo. These are arithmetic estimates, not measured CPU throughput; they exclude modulator, packing, memory traffic, decoder, and browser overhead. They indicate that high-rate real-time encoding cannot be assumed.
 
 Run `python3 tools/fir_cost.py` to print the supported-rate estimate matrix. Coefficient memory assumes f64 storage; an optimized implementation may store other precisions only after numerical equivalence and spectral validation. The cost estimator does not make the current filter production-approved.
