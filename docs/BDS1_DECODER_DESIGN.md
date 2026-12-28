@@ -18,7 +18,7 @@ The BDS1 v1 header and contiguous payload geometry remain unchanged. New encoder
 
 The decoder validates the encoding identifier, symbol count, hexadecimal representation, radix-3 byte range, and neutral padding for both boundary regions. It primes independent left/right reconstruction FIR states with pre-roll, processes the contiguous payload, then feeds post-roll before flushing the reconstruction FIR. This supplies the complete finite interpolation sequence at both boundaries without changing frame count, payload size, CRC scope, or the .bds extension.
 
-Legacy BDS1 files without boundary metadata remain readable through the prior zero-state delay-trim path. Transitional files containing pre-roll but no post-roll remain readable, but cannot restore the complete final interpolation tail. New pre-roll/post-roll parity has deterministic synthetic regression coverage; it is not a substitute for broad objective audio-quality tests or listening validation.
+Legacy BDS1 files with neither boundary field remain readable through the prior zero-state delay-trim path. A file containing only one of the two guard fields is rejected as inconsistent metadata. New pre-roll/post-roll parity has deterministic synthetic regression coverage; it is not a substitute for broad objective audio-quality tests or listening validation.
 
 ## Tests
 
@@ -26,7 +26,7 @@ Legacy BDS1 files without boundary metadata remain readable through the prior ze
 - Multiple payload chunk sizes and whole-file/block decode equivalence.
 - Exact output frame count and finite stereo samples.
 - CRC corruption rejection.
-- Full deterministic waveform alignment against the delay-trimmed full DSP reference with pre-roll priming.
+- Full deterministic waveform alignment against the full DSP reference with pre-roll priming and post-roll draining.
 - Per-channel pre-roll/post-roll decode/validation and malformed-hex rejection.
 - Full finite FIR boundary reconstruction parity for BDS4 and BDS8, including the final post-roll region.
 - Legacy metadata fallback when pre-roll is absent.

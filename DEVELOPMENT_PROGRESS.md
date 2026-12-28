@@ -59,7 +59,7 @@
 5. Validate the File System Access API and OPFS streaming paths in supported browsers; verify cancellation/error cleanup and long-file behavior while preserving the existing 44-byte BDS1 header and contiguous payload.
 6. Add DFF/DSDIFF and FLAC input, and complete DSD-derived 24-bit quantization/dither and inter-sample headroom policy. Browser DSF block streaming is now implemented but still requires cross-browser and long-file validation.
 7. Verify BDS1 interoperability with independent readers/writers and complete objective plus listening validation.
-8. Expand decoder boundary/transient validation across BDS4/BDS8, sample rates, and real audio; complete PCM fidelity acceptance. The decoder now consumes optional per-channel pre-roll in BDS1 JSON metadata while preserving legacy BDS1 compatibility and unchanged payload geometry. Integer WAV output still uses no dither. See [BDS1_DECODER_DESIGN.md](docs/BDS1_DECODER_DESIGN.md).
+8. Expand decoder boundary/transient validation across more sample rates and real audio; complete PCM fidelity acceptance. New BDS1 files now store paired per-channel pre-roll/post-roll guards in JSON metadata, and Rust/WASM/browser decoders consume them without changing the 44-byte header or contiguous payload geometry. Integer WAV output still uses no dither. See [BDS1_DECODER_DESIGN.md](docs/BDS1_DECODER_DESIGN.md).
 
 ## Release gates
 
@@ -90,12 +90,14 @@
 - The source-rate-aware interpolation FIR now uses a frame-aligned group delay (order rounded to 2 × OSR); updated resource estimates are 3,265 taps for BDS4 and 6,529 for BDS8. This increases the FIR delay slightly but preserves exact source-frame alignment in finite-file encoding.
 - The Rust DSF-to-BDS8 path now has both a generic DSF reader stream and a direct channel-block API intended for browser workers. A WebAssembly wrapper and browser DSF parser/worker path have been added; final CI validation of the combined WAV/DSF browser build and independent BDS1 checks is still running.
 
-- Added an experimental bounded-memory Rust BDS1 stereo PCM decoder. It validates the streaming reader/CRC, Radix-3 unpacking and neutral padding, reconstructs independent L/R channels, flushes the reconstruction FIR, uses the filter descriptor from metadata, and emits exactly the declared PCM frame count. The steady-state reference comparison passes; startup boundary transparency and browser/WASM decoding remain open.
+- Added an experimental bounded-memory Rust BDS1 stereo PCM decoder. It validates the streaming reader/CRC, Radix-3 unpacking and neutral padding, reconstructs independent L/R channels, flushes the reconstruction FIR, uses the filter descriptor from metadata, and emits exactly the declared PCM frame count. The decoder now restores both finite-file boundaries using metadata guard symbols; full-frame BDS4/BDS8 reference comparisons pass. The browser/WASM decode path is implemented; broad real-audio and long-file validation remain open.
 
 - Added a browser BDS1 v1 parser and incremental WebAssembly decoder path. The worker validates header/metadata/file geometry, streams payload chunks through the Rust block decoder, verifies Radix-3 padding and CRC32, then writes 16/24-bit stereo PCM WAV through File System Access API, OPFS, or the 256 MiB fallback. WASM smoke tests decode both BDS4 PCM and BDS8 DSF-derived BDS files; browser parser/WAV-output tests pass in CI run #318.
 
 
-- Added compatibility-preserving BDS1 interpolation pre-roll metadata. The decoder validates and unpacks each channel's radix-3 pre-roll, primes its reconstruction FIR state, and keeps reconstruction-delay trimming across payload plus tail. Legacy files without pre-roll retain the previous decoder path.
+- Added compatibility-preserving BDS1 interpolation pre-roll metadata. This was extended with paired post-roll symbols so the decoder primes FIR history and supplies the finite-file tail before trimming reconstruction delay. Legacy files without either guard retain the previous decoder path.
 - Added decoder regression coverage for pre-roll metadata validity, malformed hex, legacy fallback, short-file frame counts, and full-chain waveform alignment. CI run #327 passed all Rust unit tests; Clippy flagged two style issues that are being corrected before the full workflow can proceed.
 
 - Added per-channel interpolation post-roll to the existing BDS1 JSON metadata. The encoder captures the second half of the finite FIR drain without adding payload symbols; both Rust decoder paths consume it before final reconstruction flush. This addresses the BDS8 final-sample boundary mismatch while preserving BDS1 header/payload geometry.
+
+- CI run #345: Rust tests and Clippy passed with paired pre/post-roll support; WebAssembly packaging and browser smoke checks are still running.
