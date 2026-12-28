@@ -15,7 +15,7 @@ class ModulatorStabilityTests(unittest.TestCase):
         self.assertIsNone(_minimal_period((1, 0, 0, 1, 1)))
 
     def test_profile_matrix_is_complete_and_finite(self):
-        for config in (BDS4_CANDIDATE, BDS8_CANDIDATE):
+        for config in (BDS4_CANDIDATE, BDS8_CANDIDATE, BDS8_EF2_LEAK_099):
             result = run_profile(config, record_symbols=2048)
             self.assertEqual(result["record_symbols"], 2048)
             self.assertEqual(len(result["amplitude_sweep"]), len(AMPLITUDES))

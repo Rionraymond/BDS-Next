@@ -24,7 +24,7 @@ class ModulatorIntermodTests(unittest.TestCase):
                             < float("inf"))
 
     def test_amplitude_sweep_is_bounded_and_complete(self):
-        for config in (BDS4_CANDIDATE, BDS8_CANDIDATE):
+        for config in (BDS4_CANDIDATE, BDS8_CANDIDATE, BDS8_EF2_LEAK_099):
             results = [run_profile(config, record_symbols=2048, amplitude_scale=s)
                        for s in AMPLITUDE_SCALES]
             self.assertEqual([r["amplitude_scale"] for r in results],
