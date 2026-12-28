@@ -119,7 +119,7 @@ jobs:
           cd ../web
           cp README.md dist/README.txt
           printf "BDS-Next Studio\nCommit: %s\nRun: %s\n" "$GITHUB_SHA" "$GITHUB_RUN_ID" > dist/BUILD_INFO.txt
-          zip -qr "../BDS-Next-Studio-web-${GITHUB_SHA:0:12}.zip" dist
+          zip -qr "../BDS-Next-Studio-web-${GITHUB_SHA}.zip" dist
       - name: Upload ready-to-host browser package
         uses: actions/upload-artifact@v4
         with:
