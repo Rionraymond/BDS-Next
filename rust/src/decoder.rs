@@ -16,6 +16,7 @@ pub enum DecoderError {
     FrameCountMismatch,
     AlreadyFinished,
     FilterMetadataMismatch,
+    PreRollMetadataMismatch,
     PayloadSizeMismatch,
 }
 impl std::fmt::Display for DecoderError {
@@ -30,6 +31,7 @@ impl std::fmt::Display for DecoderError {
             Self::FrameCountMismatch => write!(f, "BDS decoder did not emit the declared PCM frame count"),
             Self::AlreadyFinished => write!(f, "BDS decoder input is already finalized"),
             Self::FilterMetadataMismatch => write!(f, "BDS interpolator filter metadata is missing or inconsistent"),
+            Self::PreRollMetadataMismatch => write!(f, "BDS interpolation pre-roll metadata is missing or inconsistent"),
             Self::PayloadSizeMismatch => write!(f, "BDS payload byte count does not match the declared header size"),
         }
     }
@@ -94,19 +96,15 @@ impl BdsBlockDecoder {
         crate::validate_metadata(&header, &metadata)?;
         let osr = header.osr as usize;
         let design = decoder_filter_design(osr, header.sample_rate, &metadata)?;
-        let delay_symbols_f = design.group_delay_output_samples;
-        if !delay_symbols_f.is_finite() || delay_symbols_f < 0.0 || delay_symbols_f.fract() != 0.0 {
-            return Err(DecoderError::DelayNotFrameAligned);
-        }
-        let delay_symbols = delay_symbols_f as usize;
-        if !delay_symbols.is_multiple_of(osr) { return Err(DecoderError::DelayNotFrameAligned); }
+        let (left_reconstructor, right_reconstructor, delay_remaining) =
+            make_reconstructors(&design, &metadata, osr)?;
         Ok(Self {
             unpacker: TernaryUnpacker::new(header.symbol_count())?,
-            left_reconstructor: TernaryReconstructor::new(&design)?,
-            right_reconstructor: TernaryReconstructor::new(&design)?,
+            left_reconstructor,
+            right_reconstructor,
             symbol_buffer: Vec::new(),
             frame_symbols: osr.checked_mul(2).ok_or(DecoderError::FrameCountMismatch)?,
-            delay_remaining: delay_symbols / osr,
+            delay_remaining,
             frames_emitted: 0,
             payload_bytes_received: 0,
             crc_state: 0xffff_ffff,
@@ -188,6 +186,89 @@ impl BdsBlockDecoder {
     }
 }
 
+
+/// Decode the optional encoder interpolation pre-roll stored in BDS1 JSON metadata.
+/// The symbols are independent per-channel radix-3 streams, not part of the file payload.
+fn decode_pre_roll(
+    metadata: &Value,
+    expected_symbols: usize,
+) -> Result<Option<(Vec<i8>, Vec<i8>)>, DecoderError> {
+    let Some(value) = metadata.get("pre_roll") else { return Ok(None); };
+    if value.get("encoding").and_then(Value::as_str)
+            != Some("radix3-5-trits-per-byte-hex")
+        || value.get("symbols_per_channel").and_then(Value::as_u64)
+            != Some(expected_symbols as u64) {
+        return Err(DecoderError::PreRollMetadataMismatch);
+    }
+    fn hex_bytes(value: &Value) -> Result<Vec<u8>, DecoderError> {
+        let text = value.as_str().ok_or(DecoderError::PreRollMetadataMismatch)?;
+        if text.len() % 2 != 0 { return Err(DecoderError::PreRollMetadataMismatch); }
+        let bytes = text.as_bytes();
+        let mut output = Vec::with_capacity(bytes.len() / 2);
+        for pair in bytes.chunks_exact(2) {
+            let digit = |c: u8| -> Option<u8> {
+                match c {
+                    b'0'..=b'9' => Some(c - b'0'),
+                    b'a'..=b'f' => Some(c - b'a' + 10),
+                    b'A'..=b'F' => Some(c - b'A' + 10),
+                    _ => None,
+                }
+            };
+            let high = digit(pair[0]).ok_or(DecoderError::PreRollMetadataMismatch)?;
+            let low = digit(pair[1]).ok_or(DecoderError::PreRollMetadataMismatch)?;
+            output.push((high << 4) | low);
+        }
+        Ok(output)
+    }
+    fn unpack(value: &Value, expected: usize) -> Result<Vec<i8>, DecoderError> {
+        let bytes = hex_bytes(value)?;
+        let expected_bytes = expected.checked_add(4)
+            .ok_or(DecoderError::PreRollMetadataMismatch)? / 5;
+        if bytes.len() != expected_bytes {
+            return Err(DecoderError::PreRollMetadataMismatch);
+        }
+        let mut unpacker = TernaryUnpacker::new(expected as u64)?;
+        let symbols = unpacker.push(&bytes)?;
+        unpacker.finish()?;
+        Ok(symbols)
+    }
+    let left = unpack(value.get("left").ok_or(DecoderError::PreRollMetadataMismatch)?, expected_symbols)?;
+    let right = unpack(value.get("right").ok_or(DecoderError::PreRollMetadataMismatch)?, expected_symbols)?;
+    Ok(Some((left, right)))
+}
+
+/// Construct independent reconstruction filters and prime them with the exact
+/// encoder pre-roll when available. Legacy BDS1 files retain the prior delay trim.
+fn make_reconstructors(
+    design: &crate::dsp::FirDesign,
+    metadata: &Value,
+    osr: usize,
+) -> Result<(TernaryReconstructor, TernaryReconstructor, usize), DecoderError> {
+    let delay_f = design.group_delay_output_samples;
+    if !delay_f.is_finite() || delay_f < 0.0 || delay_f.fract() != 0.0 {
+        return Err(DecoderError::DelayNotFrameAligned);
+    }
+    let delay_symbols = delay_f as usize;
+    if !delay_symbols.is_multiple_of(osr) {
+        return Err(DecoderError::DelayNotFrameAligned);
+    }
+    let mut left = TernaryReconstructor::new(design)?;
+    let mut right = TernaryReconstructor::new(design)?;
+    let delay_frames = delay_symbols / osr;
+    if let Some((pre_left, pre_right)) = decode_pre_roll(metadata, delay_symbols)? {
+        let left_warmup = left.process(&pre_left)?.samples;
+        let right_warmup = right.process(&pre_right)?.samples;
+        if left_warmup.len() != delay_frames || right_warmup.len() != delay_frames {
+            return Err(DecoderError::PreRollMetadataMismatch);
+        }
+        // Discard the reconstruction filter's delayed output for pre-roll.
+        // Its FIR state is now primed for the first actual payload frame.
+        Ok((left, right, 0))
+    } else {
+        Ok((left, right, delay_frames))
+    }
+}
+
 fn crc32_update(mut crc: u32, bytes: &[u8]) -> u32 {
     for &byte in bytes {
         crc ^= byte as u32;
@@ -253,22 +334,14 @@ impl<R: Read + Seek> BdsStreamDecoder<R> {
         let metadata = reader.metadata.clone();
         let osr = header.osr as usize;
         let design = decoder_filter_design(osr, header.sample_rate, &metadata)?;
-        let delay_symbols_f = design.group_delay_output_samples;
-        if !delay_symbols_f.is_finite() || delay_symbols_f < 0.0 || delay_symbols_f.fract() != 0.0 {
-            return Err(DecoderError::DelayNotFrameAligned);
-        }
-        let delay_symbols = delay_symbols_f as usize;
-        if !delay_symbols.is_multiple_of(osr) {
-            return Err(DecoderError::DelayNotFrameAligned);
-        }
-        let left_reconstructor = TernaryReconstructor::new(&design)?;
-        let right_reconstructor = TernaryReconstructor::new(&design)?;
+        let (left_reconstructor, right_reconstructor, delay_remaining) =
+            make_reconstructors(&design, &metadata, osr)?;
         let unpacker = TernaryUnpacker::new(header.symbol_count())?;
         Ok(Self {
             reader: Some(reader), header, metadata, unpacker,
             left_reconstructor, right_reconstructor, symbol_buffer: Vec::new(),
             frame_symbols: osr.checked_mul(2).ok_or(DecoderError::FrameCountMismatch)?,
-            delay_remaining: delay_symbols / osr,
+            delay_remaining,
             frames_emitted: 0, finished: false,
         })
     }
@@ -441,13 +514,12 @@ mod tests {
         expected_left.extend(tail.left_pcm);
         let mut expected_right = first.right_pcm;
         expected_right.extend(tail.right_pcm);
-        // The BDS1 payload begins after the interpolation pre-roll has been
-        // advanced out. The causal reconstruction FIR therefore has a bounded
-        // zero-state startup region; steady-state samples must match the full
-        // two-FIR reference exactly after that boundary.
-        let decoded_start = delay_frames;
-        let reference_start = delay_frames * 3;
-        let compare_frames = left.len() - decoded_start;
+        // The encoder stores the discarded interpolation pre-roll in metadata.
+        // The decoder primes its reconstruction FIR with that history, so output
+        // begins aligned to source frame zero (the full causal chain is delayed 2D).
+        let decoded_start = 0;
+        let reference_start = delay_frames * 2;
+        let compare_frames = left.len();
         assert!(expected_left.len() >= reference_start + compare_frames);
         assert!(expected_right.len() >= reference_start + compare_frames);
         assert!(decoded.left[decoded_start..].iter()
