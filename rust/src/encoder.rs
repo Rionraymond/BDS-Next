@@ -71,6 +71,8 @@ impl BdsEncoder {
                 object.insert(key.to_owned(), expected);
             }
         }
+        // Validate the selected DSP profile/rate before opening the output writer.
+        let dsp = StereoDsp::new(profile, sample_rate, None, None)?;
         let writer = BdsWriter::new(
             Cursor::new(Vec::new()),
             WriterConfig {
@@ -78,7 +80,6 @@ impl BdsEncoder {
             },
             &metadata,
         )?;
-        let dsp = StereoDsp::new(profile, sample_rate, None, None)?;
         Ok(Self {
             dsp, packer: TernaryPacker::new(), writer: Some(writer),
             declared_frames: frame_count, processed_frames: 0, profile,
