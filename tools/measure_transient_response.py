@@ -2,6 +2,7 @@
 import json,math
 from reconstruction_reference import TernaryReconstructor
 from end_to_end_reference import StereoEndToEndReference
+from modulator_candidate import BDS8_EF2_LEAK_099
 def chirp(frames:int,sample_rate:int,amplitude:float=.12):
     if frames<32 or sample_rate<=0 or not 0<amplitude<=.9: raise ValueError("invalid chirp parameters")
     phase=0.; out=[]
@@ -17,11 +18,12 @@ def measure_impulse(profile,rate):
     return {"profile":profile,"rate_hz":rate,"fir_taps":len(r.taps),"output_samples":len(y),
         "peak":y[peak],"peak_index":peak,"rms":math.sqrt(sum(v*v for v in y)/len(y)),
         "all_finite":all(math.isfinite(v) for v in y),"tail_samples":len(tail)}
-def measure_chirp(profile,rate,frames=512):
-    x=chirp(frames,rate); p=StereoEndToEndReference(profile,rate)
+def measure_chirp(profile,rate,frames=512,config_override=None):
+    x=chirp(frames,rate); p=StereoEndToEndReference(profile,rate,config_override=config_override)
     result=p.process(x,tuple(.8*v for v in x)); tail=p.flush()
     l=result.left_pcm+tail.left_pcm; r=result.right_pcm+tail.right_pcm
-    return {"profile":profile,"rate_hz":rate,"source_frames":frames,
+    return {"profile":profile,"candidate":config_override.name if config_override else "profile-default",
+        "rate_hz":rate,"source_frames":frames,
         "left_output_frames_including_tail":len(l),"right_output_frames_including_tail":len(r),
         "left_peak":max(abs(v) for v in l),"right_peak":max(abs(v) for v in r),
         "all_finite":all(math.isfinite(v) for v in l+r),
@@ -30,6 +32,8 @@ def measure_chirp(profile,rate,frames=512):
         "interpolation_drain_frames":tail.interpolation_drain_frames,
         "reconstruction_tail_frames":tail.reconstruction_tail_frames}
 def main():
-    cases=[{"impulse":measure_impulse(p,r),"chirp":measure_chirp(p,r)} for p,r in (("BDS4",44100),("BDS8",48000))]
+    cases=[{"impulse":measure_impulse(p,r),"chirp":measure_chirp(p,r,candidate)}
+           for p,r,candidate in (("BDS4",44100,None),("BDS8",48000,None),
+                                 ("BDS8",48000,BDS8_EF2_LEAK_099))]
     print(json.dumps({"status":"experimental_transient_diagnostics","warning":"Not standardized transient/audio-quality certification.","cases":cases},indent=2))
 if __name__=="__main__": main()

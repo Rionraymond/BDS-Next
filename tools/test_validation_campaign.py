@@ -9,9 +9,10 @@ from modulator_candidate import BDS4_CANDIDATE,BDS8_CANDIDATE,BDS8_EF2_LEAK_099
 from modulator_pipeline_reference import ReferencePipeline,profile_config
 class ValidationCampaignTests(unittest.TestCase):
     def test_transient_impulse_and_chirp(self):
-        for p,r in (("BDS4",44100),("BDS8",48000)):
+        for p,r,candidate in (("BDS4",44100,None),("BDS8",48000,None),
+                              ("BDS8",48000,BDS8_EF2_LEAK_099)):
             a=measure_impulse(p,r); self.assertTrue(a["all_finite"]); self.assertGreater(a["tail_samples"],0); self.assertGreater(a["peak"],0)
-            b=measure_chirp(p,r,256); self.assertTrue(b["all_finite"]); self.assertEqual(b["left_output_frames_including_tail"],b["right_output_frames_including_tail"])
+            b=measure_chirp(p,r,256,candidate); self.assertTrue(b["all_finite"]); self.assertEqual(b["left_output_frames_including_tail"],b["right_output_frames_including_tail"])
             self.assertEqual(b["overload_count_left"],0); self.assertEqual(b["overload_count_right"],0)
     def test_coordinated_flush_matches_explicit_zero_extension(self):
         x=chirp(96,48000,.08); y=tuple(.7*v for v in x)
