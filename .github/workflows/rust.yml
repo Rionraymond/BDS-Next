@@ -87,5 +87,7 @@ jobs:
         run: python3 ../tools/measure_waveform_alignment.py --frames 1024 --warmup 512
       - name: Measure stereo integrity matrix
         run: python3 ../tools/measure_stereo_integrity.py --frames 512 --warmup 512
+      - name: Measure headroom, DC, and silence diagnostics
+        run: python3 ../tools/measure_headroom_dc.py --frames 512 --warmup 256
       - name: Benchmark chunked Python reference pipeline
         run: python3 ../tools/benchmark_reference.py --frames 512 --chunk-frames 128

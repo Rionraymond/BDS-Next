@@ -59,3 +59,6 @@ See docs/ARCHITECTURE.md, docs/ENCODER_SPEC.md, and docs/DSP_SPEC.md. Latest dia
 ## License
 
 GPL-3.0. See LICENSE.
+
+
+Additional synthetic headroom, DC, and silence diagnostics are described in [HEADROOM_DC_VALIDATION.md](docs/HEADROOM_DC_VALIDATION.md).
