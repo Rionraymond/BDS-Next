@@ -57,6 +57,7 @@
 5. Validate the File System Access API and OPFS streaming paths in supported browsers; verify cancellation/error cleanup and long-file behavior while preserving the existing 44-byte BDS1 header and contiguous payload.
 6. Add browser DSD/DSF input only after a bounded-memory, delay-compensated conversion path and precision/quantization policy are validated. FLAC support also remains open.
 7. Verify BDS1 interoperability with independent readers/writers and complete objective plus listening validation.
+8. Implement the complete BDS1 PCM decoder only after the finite-file interpolation/reconstruction latency and tail contract is resolved; see [BDS1_DECODER_DESIGN.md](docs/BDS1_DECODER_DESIGN.md).
 
 ## Release gates
 
