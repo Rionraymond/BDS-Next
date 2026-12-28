@@ -501,14 +501,16 @@ mod tests {
 
     #[test]
     fn stereo_full_chain_has_independent_channels_and_contiguous_symbols() {
-        let left = tone(12, 0.15, 3);
-        let right = vec![0.0; 12];
+        // The source-rate-aware FIR has roughly 54 input-frame group delay
+        // at 44.1 kHz; use a record long enough to pass startup latency.
+        let left = tone(256, 0.15, 7);
+        let right = vec![0.0; 256];
         let mut dsp = StereoDsp::new(Profile::Bds4, 44_100, None, None).unwrap();
         let block = dsp.process(&left, &right).unwrap();
-        assert_eq!(block.left_symbols.len(), 12*32);
-        assert_eq!(block.interleaved_symbols.len(), 12*64);
-        assert_eq!(block.left_pcm.len(), 12);
-        assert_eq!(block.right_pcm.len(), 12);
+        assert_eq!(block.left_symbols.len(), 256*32);
+        assert_eq!(block.interleaved_symbols.len(), 256*64);
+        assert_eq!(block.left_pcm.len(), 256);
+        assert_eq!(block.right_pcm.len(), 256);
         assert_ne!(block.left_symbols, block.right_symbols);
         assert!(block.right_symbols.iter().all(|v| *v == 0));
         assert!(block.left_pcm.iter().all(|v| v.is_finite()));
