@@ -66,9 +66,11 @@ class ReconstructionTests(unittest.TestCase):
         first = recon.process((1,) + (0,) * 31)
         tail = recon.flush()
         self.assertGreater(len(first.samples) + len(tail.samples), len(first.samples))
-        self.assertEqual(len(tail.samples),
-                         (len(recon.taps) - 1 + recon.decimation_phase
-                          - ((32 - 1) % 32)) // 32 + 1)
+        flush_symbols = len(recon.taps) - 1
+        first_flush_offset = (recon.decimation_phase - 32) % 32
+        expected_tail_frames = 1 + (
+            flush_symbols - 1 - first_flush_offset) // 32
+        self.assertEqual(len(tail.samples), expected_tail_frames)
         self.assertLess(abs(tail.samples[-1]), 1e-12)
         again = recon.flush()
         self.assertEqual(again.samples, ())
