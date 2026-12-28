@@ -385,6 +385,8 @@ pub struct StereoEncoder {
     input_frames_processed: u64,
     delay_symbols: usize,
     delay_remaining: usize,
+    pre_roll_left: Vec<i8>,
+    pre_roll_right: Vec<i8>,
     flushed: bool,
 }
 impl StereoEncoder {
@@ -402,6 +404,8 @@ impl StereoEncoder {
         Ok(Self {
             profile, osr, left_encoder, right_encoder,
             input_frames_processed: 0, delay_symbols, delay_remaining: delay_symbols,
+            pre_roll_left: Vec::with_capacity(delay_symbols),
+            pre_roll_right: Vec::with_capacity(delay_symbols),
             flushed: false,
         })
     }
@@ -410,6 +414,8 @@ impl StereoEncoder {
         self.right_encoder.reset();
         self.input_frames_processed = 0;
         self.delay_remaining = self.delay_symbols;
+        self.pre_roll_left.clear();
+        self.pre_roll_right.clear();
         self.flushed = false;
     }
     pub fn profile(&self) -> Profile { self.profile }
@@ -418,6 +424,10 @@ impl StereoEncoder {
     pub fn right_stats(&self) -> &ModulatorStats { self.right_encoder.stats() }
     pub fn input_frames_processed(&self) -> u64 { self.input_frames_processed }
     pub fn interpolator_design(&self) -> &FirDesign { &self.left_encoder.design }
+    pub fn interpolation_delay_output_symbols(&self) -> usize { self.delay_symbols }
+    pub fn pre_roll_symbols(&self) -> (&[i8], &[i8]) {
+        (&self.pre_roll_left, &self.pre_roll_right)
+    }
 
     /// Causal interpolation FIR group delay, expressed in source PCM frames.
     pub fn interpolation_delay_input_samples(&self) -> f64 {
@@ -459,6 +469,9 @@ impl StereoEncoder {
         }
         let discard = self.delay_remaining.min(expected);
         if discard % self.osr != 0 { return Err(DspError::OutputFrameMismatch); }
+        let capture = self.delay_symbols.saturating_sub(self.pre_roll_left.len()).min(discard);
+        self.pre_roll_left.extend_from_slice(&left_all[..capture]);
+        self.pre_roll_right.extend_from_slice(&right_all[..capture]);
         self.delay_remaining -= discard;
         let left_symbols = &left_all[discard..];
         let right_symbols = &right_all[discard..];
@@ -492,6 +505,12 @@ impl StereoEncoder {
         let tail_symbols = self.delay_symbols - self.delay_remaining;
         let tail_start = self.delay_remaining;
         let tail_end = tail_start.checked_add(tail_symbols).ok_or(DspError::StateOverflow)?;
+        if self.pre_roll_left.len().checked_add(tail_start) != Some(self.delay_symbols)
+            || self.pre_roll_right.len().checked_add(tail_start) != Some(self.delay_symbols) {
+            return Err(DspError::OutputFrameMismatch);
+        }
+        self.pre_roll_left.extend_from_slice(&left_all[..tail_start]);
+        self.pre_roll_right.extend_from_slice(&right_all[..tail_start]);
         if tail_end != self.delay_symbols || tail_end > drain_symbols {
             return Err(DspError::OutputFrameMismatch);
         }
@@ -907,6 +926,21 @@ mod tests {
                 actual.extend(chunked.flush().unwrap());
                 assert_eq!(actual, expected);
             }
+        }
+    }
+
+    #[test]
+    fn stereo_encoder_captures_exact_interpolation_pre_roll_for_short_and_long_files() {
+        for frames in [3usize, 257] {
+            let left: Vec<f64> = (0..frames).map(|i| 0.2 * (i as f64 * 0.07).sin()).collect();
+            let right: Vec<f64> = (0..frames).map(|i| 0.15 * (i as f64 * 0.11).cos()).collect();
+            let mut encoder = StereoEncoder::new(Profile::Bds4, 44_100, None, None).unwrap();
+            encoder.process(&left, &right).unwrap();
+            encoder.flush().unwrap();
+            let (pre_left, pre_right) = encoder.pre_roll_symbols();
+            assert_eq!(pre_left.len(), encoder.interpolation_delay_output_symbols());
+            assert_eq!(pre_right.len(), encoder.interpolation_delay_output_symbols());
+            assert!(pre_left.iter().chain(pre_right).all(|symbol| (-1..=1).contains(symbol)));
         }
     }
 
