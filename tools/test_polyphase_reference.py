@@ -29,6 +29,28 @@ class PolyphaseTests(unittest.TestCase):
         parts=chunked.process(x[:1])+chunked.process(x[1:18])+chunked.process(x[18:63])+chunked.process(x[63:])
         self.assertEqual(len(whole),len(parts))
         for a,b in zip(whole,parts): self.assertAlmostEqual(a,b,places=15)
+    def test_impulse_response_phase_order_and_alignment(self):
+        osr=32
+        taps=tuple((i+1)/1000 for i in range(33))
+        p=PolyphaseInterpolator(taps,osr)
+        got=p.process((1.0,0.0))
+        expected=direct_upsample_filter((1.0,0.0),taps,osr)
+        self.assertEqual(got,expected)
+        self.assertEqual(got[:osr],tuple(list(taps[:osr])))
+    def test_constant_input_converges_to_each_phase_dc_sum(self):
+        for osr in (32,64):
+            taps=tuple(math.sin(math.pi*(i+1)/10)/(i+1) for i in range(4*osr+1))
+            p=PolyphaseInterpolator(taps,osr)
+            p.process((1.0,)*100)
+            phases=p.process((1.0,))
+            expected=[sum(taps[k::osr]) for k in range(osr)]
+            for actual,target in zip(phases,expected):
+                self.assertAlmostEqual(actual,target,places=14)
+    def test_frames_processed_tracks_stream_across_chunks(self):
+        p=PolyphaseInterpolator((.25,.5,.25),32)
+        p.process((1.0,2.0))
+        p.process((3.0,))
+        self.assertEqual(p.frames_processed,3)
     def test_reset_reproduces_initial_stream(self):
         taps=(.1,.2,.4,.2,.1)
         p=PolyphaseInterpolator(taps,32)
