@@ -1,9 +1,9 @@
 #![forbid(unsafe_code)]
 
-pub mod modulator;
-
 //! BDS1 v1 container implementation. The established on-disk layout remains
 //! the 44-byte .bds header + UTF-8 JSON metadata + Radix-3 payload.
+
+pub mod modulator;
 
 use serde_json::Value;
 use std::convert::TryFrom;
