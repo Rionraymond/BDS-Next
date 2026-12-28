@@ -88,3 +88,10 @@ After each completed roadmap step, update this file with date, commit, implement
 - Added coherent-tone THD+N helper with explicit fundamental bin, harmonic count, and guard-bin parameters. It excludes DC from residual noise and is explicitly not a complete standards-compliant audio analyzer.
 - Added tests for coherent tone amplitude/RMS, PSD integration under rectangular and Hann windows, DC/impulse metrics, pure-tone residual floor, harmonic distortion detection, and invalid inputs.
 - Measurement protocol is documented in `docs/SPECTRAL_MEASUREMENT.md`; no encoder fidelity claim is made. CI must validate this addition before it is considered complete.
+
+
+### Spectral tooling CI validation (2026-12-28)
+- GitHub Actions run `52274917014` for commit `690ea2f0935964fc62a67b2734d93aa5d88835f2` completed successfully.
+- Verified: Rust formatting, Rust tests, Clippy, deterministic stimulus tests, and the reference baseline matrix all passed.
+- The Python suite now includes 12 tests across stimulus generation and spectral analysis.
+- This validates the measurement helper implementation and its regression tests only. It does not validate any BDS encoder/modulator or establish audio fidelity.
