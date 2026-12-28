@@ -72,14 +72,16 @@ def run_profile(config, record_symbols: int = RECORD) -> dict:
     if record_symbols < 256 or record_symbols & (record_symbols - 1):
         raise ValueError("record_symbols must be a power of two and at least 256")
     amplitude_results = []
+    tone_bin = min(TONE_BIN, max(1, record_symbols // (4 * config.osr)))
     for amplitude in AMPLITUDES:
         samples = tuple(amplitude * math.sin(
-            2.0 * math.pi * TONE_BIN * n / RECORD) for n in range(record_symbols))
+            2.0 * math.pi * tone_bin * n / record_symbols)
+            for n in range(record_symbols))
         modulator = TernaryModulator(config)
         result = modulator.process(samples)
         amplitude_results.append({
             "input_peak": amplitude,
-            "input_frequency_cycles_per_symbol": TONE_BIN / record_symbols,
+            "input_frequency_cycles_per_symbol": tone_bin / record_symbols,
             "symbol_mean": result.symbol_mean,
             "symbol_mean_error": result.symbol_mean,
             "peak_state_1": result.peak_state_1,
