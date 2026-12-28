@@ -7,6 +7,7 @@ import math
 from typing import Sequence
 
 from end_to_end_reference import StereoEndToEndReference
+from modulator_candidate import BDS8_EF2_LEAK_099
 from fractional_delay import advance_fractional_delay
 
 
@@ -84,12 +85,12 @@ def _chirp(frames: int, warmup: int, rate: int, cutoff_hz: float,
 
 
 def run_case(profile: str, rate: int, signal_kind: str, frames: int = 1024,
-             warmup: int = 512) -> dict:
+             warmup: int = 512, config_override=None) -> dict:
     if frames < 512 or frames & (frames - 1):
         raise ValueError("analysis frames must be a power of two and >=512")
     if warmup < 0:
         raise ValueError("warmup must be non-negative")
-    pipeline = StereoEndToEndReference(profile, rate)
+    pipeline = StereoEndToEndReference(profile, rate, config_override=config_override)
     cutoff = pipeline.left_reconstructor.source_cutoff_hz
     generator = _multitone if signal_kind == "multitone" else _chirp
     if signal_kind not in ("multitone", "chirp"):
@@ -107,7 +108,8 @@ def run_case(profile: str, rate: int, signal_kind: str, frames: int = 1024,
     right_metrics = _measure_aligned_channel(right, processed.right_pcm, delay,
                                               warmup, frames)
     return {
-        "profile": profile, "sample_rate_hz": rate, "signal": signal_kind,
+        "profile": profile, "candidate": config_override.name if config_override else "profile-default",
+        "sample_rate_hz": rate, "signal": signal_kind,
         "analysis_frames_requested": frames, "warmup_frames": warmup,
         "source_cutoff_hz": cutoff,
         "interpolation_delay_input_samples": pipeline.interpolation_delay_input_samples,
@@ -124,9 +126,14 @@ def main() -> None:
     parser.add_argument("--frames", type=int, default=1024)
     parser.add_argument("--warmup", type=int, default=512)
     args = parser.parse_args()
-    cases = [run_case(profile, rate, signal, args.frames, args.warmup)
-             for profile, rate in (("BDS4", 44100), ("BDS8", 48000))
-             for signal in ("multitone", "chirp")]
+    cases = [
+        *(run_case(profile, rate, signal, args.frames, args.warmup)
+          for profile, rate in (("BDS4", 44100), ("BDS8", 48000))
+          for signal in ("multitone", "chirp")),
+        *(run_case("BDS8", 48000, signal, args.frames, args.warmup,
+                   config_override=BDS8_EF2_LEAK_099)
+          for signal in ("multitone", "chirp")),
+    ]
     print(json.dumps({
         "status": "experimental_delay_aligned_waveform_measurement",
         "warning": "Diagnostic only; no production fidelity or transparency claim.",

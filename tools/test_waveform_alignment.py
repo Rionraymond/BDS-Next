@@ -6,6 +6,7 @@ import unittest
 
 from fractional_delay import advance_fractional_delay
 from measure_waveform_alignment import _measure_aligned_channel, run_case
+from modulator_candidate import BDS8_EF2_LEAK_099
 
 
 class WaveformAlignmentTests(unittest.TestCase):
@@ -37,16 +38,22 @@ class WaveformAlignmentTests(unittest.TestCase):
         self.assertLess(metrics["error_db_relative_to_reference"], -65.0)
 
     def test_full_chain_multitone_and_chirp_smoke_matrix(self):
-        for profile, rate in (("BDS4", 44100), ("BDS8", 48000)):
-            for signal in ("multitone", "chirp"):
-                with self.subTest(profile=profile, signal=signal):
-                    result = run_case(profile, rate, signal, frames=512, warmup=256)
-                    for channel in ("left", "right"):
-                        self.assertTrue(result[channel]["all_finite"])
-                        self.assertGreater(result[channel]["compared_frames"], 300)
-                        self.assertGreater(result[channel]["normalized_correlation"], 0.0)
-                    self.assertEqual(result["overload_count_left"], 0)
-                    self.assertEqual(result["overload_count_right"], 0)
+        cases = [
+            (("BDS4", 44100, None), ("BDS8", 48000, None),
+             ("BDS8", 48000, BDS8_EF2_LEAK_099))
+        ]
+        for group in cases:
+            for profile, rate, candidate in group:
+                for signal in ("multitone", "chirp"):
+                    with self.subTest(profile=profile, candidate=getattr(candidate, "name", "default"), signal=signal):
+                        result = run_case(profile, rate, signal, frames=512, warmup=256,
+                                          config_override=candidate)
+                        for channel in ("left", "right"):
+                            self.assertTrue(result[channel]["all_finite"])
+                            self.assertGreater(result[channel]["compared_frames"], 300)
+                            self.assertGreater(result[channel]["normalized_correlation"], 0.0)
+                        self.assertEqual(result["overload_count_left"], 0)
+                        self.assertEqual(result["overload_count_right"], 0)
 
 
 if __name__ == "__main__":
