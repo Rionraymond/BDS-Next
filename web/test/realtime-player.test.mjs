@@ -5,9 +5,7 @@ import { BdsRealtimePlayer } from "../src/realtime-player.js";
 test("realtime playback cannot bypass the two-second prebuffer", () => {
   const messages = [];
   const statuses = [];
-  const player = new BdsRealtimePlayer({
-    onStatus: (message) => statuses.push(message),
-  });
+  const player = new BdsRealtimePlayer({ onStatus: (message) => statuses.push(message) });
   player.active = true;
   player.loading = true;
   player.playRequested = true;
@@ -27,4 +25,50 @@ test("realtime playback cannot bypass the two-second prebuffer", () => {
   assert.equal(player.playRequested, false);
   assert.deepEqual(messages, [{ type: "play" }]);
   assert.equal(statuses.at(-1), "Playing BDS1 · CRC32 verified · adaptive buffer active.");
+});
+
+test("payload blocks are prefetched concurrently but transferred to the stateful decoder in file order", async () => {
+  const player = new BdsRealtimePlayer();
+  const pendingReads = [];
+  const posted = [];
+  player.active = true;
+  player.generation = 7;
+  player.info = {
+    sampleRate: 48_000,
+    osr: 64,
+    payloadOffset: 100,
+    payloadSize: 4 * 512 * 1024,
+  };
+  player.file = {
+    slice(start, end) {
+      return {
+        arrayBuffer: () => new Promise((resolve) => {
+          pendingReads.push({ start, end, resolve });
+        }),
+      };
+    },
+  };
+  player.worker = {
+    postMessage(message, transfer) {
+      posted.push({ message, transfer });
+    },
+  };
+
+  player._requestMore();
+  assert.equal(pendingReads.length, 4, "four reads should be issued without waiting for the first read");
+  assert.equal(player.inFlightChunks, 4);
+  assert.equal(player.readBatchPending, true);
+
+  for (const read of [...pendingReads].reverse()) {
+    const size = read.end - read.start;
+    read.resolve(new Uint8Array(size).buffer);
+  }
+  await new Promise((resolve) => setImmediate(resolve));
+
+  assert.equal(posted.length, 4);
+  assert.deepEqual(posted.map((item) => item.message.offset), [
+    0, 512 * 1024, 1024 * 1024, 1536 * 1024,
+  ]);
+  assert.ok(posted.every((item) => item.message.bytes instanceof Uint8Array));
+  assert.equal(player.readBatchPending, false);
 });
