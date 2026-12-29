@@ -101,10 +101,12 @@ async function decodePlaybackChunk({ generation, jobId, offset, count }) {
     error.name = "AbortError";
     throw error;
   }
-  const bytes = new Uint8Array(await state.file.slice(
-    state.bds.payloadOffset + offset,
-    state.bds.payloadOffset + offset + count,
-  ).arrayBuffer());
+  const bytes = message.bytes instanceof Uint8Array
+    ? message.bytes
+    : new Uint8Array(await state.file.slice(
+      state.bds.payloadOffset + offset,
+      state.bds.payloadOffset + offset + count,
+    ).arrayBuffer());
   if (cancelRequested) {
     const error = new Error("Playback cancelled.");
     error.name = "AbortError";
