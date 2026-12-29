@@ -3,7 +3,7 @@ import { ScriptProcessorFallback } from "./script-processor-fallback.js";
 
 const PLAYBACK_CHUNK_BYTES = 512 * 1024;
 const PLAYBACK_MAX_IN_FLIGHT = 4;
-const PLAYBACK_TARGET_BUFFER_SECONDS = 6;
+const PLAYBACK_TARGET_BUFFER_SECONDS = 10;
 const PLAYBACK_PREBUFFER_SECONDS = 2;
 const MAX_STREAM_SAMPLE_RATE = 192_000;
 
@@ -29,6 +29,7 @@ export class BdsRealtimePlayer {
     this.nextJobId = 1;
     this.inFlightChunks = 0;
     this.inFlightFrames = 0;
+    this.readBatchPending = false;
     this.jobs = new Map();
     this.queuedFrames = 0;
     this.playedFrames = 0;
@@ -210,6 +211,7 @@ export class BdsRealtimePlayer {
     this.nextJobId = 1;
     this.inFlightChunks = 0;
     this.inFlightFrames = 0;
+    this.readBatchPending = false;
     this.jobs.clear();
     this.queuedFrames = 0;
     this.playedFrames = 0;
@@ -241,12 +243,27 @@ export class BdsRealtimePlayer {
   }
 
   _requestMore() {
-    if (!this.active || !this.worker || !this.info || this.decodeDone || this.finishRequested) return;
+    if (!this.active || !this.worker || !this.info || this.decodeDone
+        || this.finishRequested || this.readBatchPending) return;
     const targetFrames = this.info.sampleRate * PLAYBACK_TARGET_BUFFER_SECONDS;
-    let estimatedQueuedFrames = this.queuedFrames + this.inFlightFrames;
+    const estimatedQueuedFrames = this.queuedFrames + this.inFlightFrames;
+    if (this.nextPayloadOffset >= this.info.payloadSize) {
+      if (this.inFlightChunks === 0 && !this.finishRequested) {
+        this.finishRequested = true;
+        this.worker.postMessage({ type: "play-finish", generation: this.generation });
+      }
+      return;
+    }
+    if (estimatedQueuedFrames >= targetFrames || this.inFlightChunks >= PLAYBACK_MAX_IN_FLIGHT) return;
+
+    // Read a bounded batch concurrently, then transfer it in file order.
+    // The stateful radix-3/FIR decoder still consumes chunks sequentially.
+    const generation = this.generation;
+    const batch = [];
+    let batchFrames = estimatedQueuedFrames;
     while (this.nextPayloadOffset < this.info.payloadSize
-        && this.inFlightChunks < PLAYBACK_MAX_IN_FLIGHT
-        && estimatedQueuedFrames < targetFrames) {
+        && this.inFlightChunks + batch.length < PLAYBACK_MAX_IN_FLIGHT
+        && batchFrames < targetFrames) {
       const count = Math.min(PLAYBACK_CHUNK_BYTES, this.info.payloadSize - this.nextPayloadOffset);
       const offset = this.nextPayloadOffset;
       const jobId = this.nextJobId++;
@@ -254,22 +271,43 @@ export class BdsRealtimePlayer {
       this.nextPayloadOffset += count;
       this.inFlightChunks += 1;
       this.inFlightFrames += estimate;
-      estimatedQueuedFrames += estimate;
+      batchFrames += estimate;
       this.jobs.set(jobId, estimate);
-      this.worker.postMessage({
-        type: "play-decode",
-        generation: this.generation,
-        jobId,
-        offset,
-        count,
-      });
+      batch.push({ jobId, offset, count });
     }
-    if (this.nextPayloadOffset >= this.info.payloadSize
-        && this.inFlightChunks === 0
-        && !this.finishRequested) {
-      this.finishRequested = true;
-      this.worker.postMessage({ type: "play-finish", generation: this.generation });
-    }
+    if (batch.length === 0) return;
+    this.readBatchPending = true;
+    Promise.all(batch.map(async (job) => {
+      const buffer = await this.file.slice(
+        this.info.payloadOffset + job.offset,
+        this.info.payloadOffset + job.offset + job.count,
+      ).arrayBuffer();
+      if (buffer.byteLength !== job.count) {
+        throw new Error("BDS1 payload became truncated during parallel read.");
+      }
+      return { ...job, bytes: new Uint8Array(buffer) };
+    })).then((ready) => {
+      if (!this.active || generation !== this.generation || !this.worker) return;
+      for (const job of ready) {
+        this.worker.postMessage({
+          type: "play-decode",
+          generation,
+          jobId: job.jobId,
+          offset: job.offset,
+          count: job.count,
+          bytes: job.bytes,
+        }, [job.bytes.buffer]);
+      }
+    }).catch((error) => {
+      if (this.active && generation === this.generation) {
+        void this.stop(`Parallel payload read failed: ${error.message}`);
+      }
+    }).finally(() => {
+      if (generation === this.generation) {
+        this.readBatchPending = false;
+        this._requestMore();
+      }
+    });
   }
 
   _maybeStart() {
