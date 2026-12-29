@@ -1,16 +1,20 @@
 import { parseBdsHeader } from "./bds.js";
+import { ScriptProcessorFallback } from "./script-processor-fallback.js";
 
 const PLAYBACK_CHUNK_BYTES = 512 * 1024;
 const PLAYBACK_MAX_IN_FLIGHT = 4;
-const PLAYBACK_TARGET_BUFFER_SECONDS = 6;
+const PLAYBACK_TARGET_BUFFER_SECONDS = 10;
 const PLAYBACK_PREBUFFER_SECONDS = 2;
 const MAX_STREAM_SAMPLE_RATE = 192_000;
 
 export class BdsRealtimePlayer {
-  constructor({ onStatus = () => {}, onBuffer = () => {}, onState = () => {} } = {}) {
+  constructor({ onStatus = () => {}, onBuffer = () => {}, onState = () => {}, onEnded = () => {} } = {}) {
     this.onStatus = onStatus;
     this.onBuffer = onBuffer;
     this.onState = onState;
+    this.onEnded = onEnded;
+    this.gain = null;
+    this.volume = 1;
     this.file = null;
     this.info = null;
     this.supported = false;
@@ -25,6 +29,7 @@ export class BdsRealtimePlayer {
     this.nextJobId = 1;
     this.inFlightChunks = 0;
     this.inFlightFrames = 0;
+    this.readBatchPending = false;
     this.jobs = new Map();
     this.queuedFrames = 0;
     this.playedFrames = 0;
@@ -64,10 +69,11 @@ export class BdsRealtimePlayer {
       this.supported = this.info.sampleRate >= 8_000
         && this.info.sampleRate <= MAX_STREAM_SAMPLE_RATE
         && typeof AudioContext !== "undefined"
-        && typeof AudioWorkletNode !== "undefined";
+        && ((typeof AudioWorkletNode !== "undefined")
+          || typeof AudioContext.prototype.createScriptProcessor === "function");
       this.onStatus(this.supported
         ? `Ready for direct playback · ${this.info.sampleRate.toLocaleString()} Hz · BDS${this.info.osr === 32 ? 4 : 8}`
-        : `Direct playback requires AudioWorklet and a sample rate from 8–192 kHz. Use Preview for this file.`);
+        : `Direct playback requires a browser audio queue and a sample rate from 8–192 kHz. Use Preview for this file.`);
     } catch (error) {
       this.info = null;
       this.supported = false;
@@ -106,15 +112,29 @@ export class BdsRealtimePlayer {
     const resumePromise = context.resume();
 
     try {
-      await context.audioWorklet.addModule(new URL("./bds-player.worklet.js", import.meta.url));
       await resumePromise;
-      this.node = new AudioWorkletNode(context, "bds-realtime-buffer", {
-        numberOfInputs: 0,
-        numberOfOutputs: 1,
-        outputChannelCount: [2],
-        processorOptions: { totalFrames: this.info.frameCount },
-      });
-      this.node.connect(context.destination);
+      this.gain = context.createGain();
+      this.gain.gain.value = this.volume;
+      if (typeof AudioWorkletNode !== "undefined" && context.audioWorklet) {
+        try {
+          await context.audioWorklet.addModule(new URL("./bds-player.worklet.js", import.meta.url));
+          this.node = new AudioWorkletNode(context, "bds-realtime-buffer", {
+            numberOfInputs: 0,
+            numberOfOutputs: 1,
+            outputChannelCount: [2],
+            processorOptions: { totalFrames: this.info.frameCount },
+          });
+        } catch (workletError) {
+          if (typeof context.createScriptProcessor !== "function") throw workletError;
+          this.onStatus("AudioWorklet unavailable; using compatibility audio queue.");
+          this.node = new ScriptProcessorFallback(context, this.info.frameCount);
+        }
+      } else {
+        this.onStatus("Using compatibility audio queue for this browser origin.");
+        this.node = new ScriptProcessorFallback(context, this.info.frameCount);
+      }
+      this.node.connect(this.gain);
+      this.gain.connect(context.destination);
       this.node.port.onmessage = (event) => this._handleWorkletMessage(event.data);
 
       this.worker = new Worker(new URL("./encoder.worker.js", import.meta.url), { type: "module" });
@@ -130,6 +150,15 @@ export class BdsRealtimePlayer {
       this.onStatus("Validating the complete BDS1 payload and CRC32 before playback…");
     } catch (error) {
       await this.stop(`Streaming playback could not start: ${error.message}`);
+    }
+  }
+
+  setVolume(value) {
+    const volume = Number(value);
+    if (!Number.isFinite(volume)) return;
+    this.volume = Math.max(0, Math.min(1, volume));
+    if (this.gain && this.context) {
+      this.gain.gain.setTargetAtTime(this.volume, this.context.currentTime, 0.015);
     }
   }
 
@@ -160,6 +189,10 @@ export class BdsRealtimePlayer {
       try { this.node.disconnect(); } catch (_) { /* already disconnected */ }
     }
     this.node = null;
+    if (this.gain) {
+      try { this.gain.disconnect(); } catch (_) { /* already disconnected */ }
+    }
+    this.gain = null;
     if (this.context) {
       try { await this.context.close(); } catch (_) { /* preserve caller state */ }
     }
@@ -178,6 +211,7 @@ export class BdsRealtimePlayer {
     this.nextJobId = 1;
     this.inFlightChunks = 0;
     this.inFlightFrames = 0;
+    this.readBatchPending = false;
     this.jobs.clear();
     this.queuedFrames = 0;
     this.playedFrames = 0;
@@ -209,12 +243,27 @@ export class BdsRealtimePlayer {
   }
 
   _requestMore() {
-    if (!this.active || !this.worker || !this.info || this.decodeDone || this.finishRequested) return;
+    if (!this.active || !this.worker || !this.info || this.decodeDone
+        || this.finishRequested || this.readBatchPending) return;
     const targetFrames = this.info.sampleRate * PLAYBACK_TARGET_BUFFER_SECONDS;
-    let estimatedQueuedFrames = this.queuedFrames + this.inFlightFrames;
+    const estimatedQueuedFrames = this.queuedFrames + this.inFlightFrames;
+    if (this.nextPayloadOffset >= this.info.payloadSize) {
+      if (this.inFlightChunks === 0 && !this.finishRequested) {
+        this.finishRequested = true;
+        this.worker.postMessage({ type: "play-finish", generation: this.generation });
+      }
+      return;
+    }
+    if (estimatedQueuedFrames >= targetFrames || this.inFlightChunks >= PLAYBACK_MAX_IN_FLIGHT) return;
+
+    // Read a bounded batch concurrently, then transfer it in file order.
+    // The stateful radix-3/FIR decoder still consumes chunks sequentially.
+    const generation = this.generation;
+    const batch = [];
+    let batchFrames = estimatedQueuedFrames;
     while (this.nextPayloadOffset < this.info.payloadSize
-        && this.inFlightChunks < PLAYBACK_MAX_IN_FLIGHT
-        && estimatedQueuedFrames < targetFrames) {
+        && this.inFlightChunks + batch.length < PLAYBACK_MAX_IN_FLIGHT
+        && batchFrames < targetFrames) {
       const count = Math.min(PLAYBACK_CHUNK_BYTES, this.info.payloadSize - this.nextPayloadOffset);
       const offset = this.nextPayloadOffset;
       const jobId = this.nextJobId++;
@@ -222,22 +271,43 @@ export class BdsRealtimePlayer {
       this.nextPayloadOffset += count;
       this.inFlightChunks += 1;
       this.inFlightFrames += estimate;
-      estimatedQueuedFrames += estimate;
+      batchFrames += estimate;
       this.jobs.set(jobId, estimate);
-      this.worker.postMessage({
-        type: "play-decode",
-        generation: this.generation,
-        jobId,
-        offset,
-        count,
-      });
+      batch.push({ jobId, offset, count });
     }
-    if (this.nextPayloadOffset >= this.info.payloadSize
-        && this.inFlightChunks === 0
-        && !this.finishRequested) {
-      this.finishRequested = true;
-      this.worker.postMessage({ type: "play-finish", generation: this.generation });
-    }
+    if (batch.length === 0) return;
+    this.readBatchPending = true;
+    Promise.all(batch.map(async (job) => {
+      const buffer = await this.file.slice(
+        this.info.payloadOffset + job.offset,
+        this.info.payloadOffset + job.offset + job.count,
+      ).arrayBuffer();
+      if (buffer.byteLength !== job.count) {
+        throw new Error("BDS1 payload became truncated during parallel read.");
+      }
+      return { ...job, bytes: new Uint8Array(buffer) };
+    })).then((ready) => {
+      if (!this.active || generation !== this.generation || !this.worker) return;
+      for (const job of ready) {
+        this.worker.postMessage({
+          type: "play-decode",
+          generation,
+          jobId: job.jobId,
+          offset: job.offset,
+          count: job.count,
+          bytes: job.bytes,
+        }, [job.bytes.buffer]);
+      }
+    }).catch((error) => {
+      if (this.active && generation === this.generation) {
+        void this.stop(`Parallel payload read failed: ${error.message}`);
+      }
+    }).finally(() => {
+      if (generation === this.generation) {
+        this.readBatchPending = false;
+        this._requestMore();
+      }
+    });
   }
 
   _maybeStart() {
@@ -321,7 +391,7 @@ export class BdsRealtimePlayer {
       this._requestMore();
     } else if (message.type === "ended") {
       const summary = `Playback complete · CRC32 verified · ${this.underruns} buffer underruns · ${this.clippedSamples} clipped samples`;
-      void this.stop(summary);
+      void this.stop(summary).then(() => this.onEnded());
     } else if (message.type === "error") {
       void this.stop(`AudioWorklet error: ${message.message}`);
     }
